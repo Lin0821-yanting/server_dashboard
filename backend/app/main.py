@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
 from .auth import hash_password
@@ -65,9 +66,19 @@ def seed_initial_data(db: Session) -> None:
     db.commit()
 
 
+def ensure_schema_migrations() -> None:
+    inspector = inspect(engine)
+    if "containers" in inspector.get_table_names():
+        cols = {c["name"] for c in inspector.get_columns("containers")}
+        if "ssh_password" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE containers ADD COLUMN ssh_password VARCHAR(64) NOT NULL DEFAULT ''"))
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
+    ensure_schema_migrations()
     db = SessionLocal()
     try:
         seed_initial_data(db)
@@ -80,7 +91,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title=settings.app_name,
-        version="0.1.2",
+        version="0.1.3",
         description="實驗室工作站資源監控與 Docker/GPU 容器管理平台",
         lifespan=lifespan,
     )

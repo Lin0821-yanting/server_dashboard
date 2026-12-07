@@ -105,6 +105,7 @@ class ContainerCreate(BaseModel):
 
 class ContainerConnectionInfo(BaseModel):
     ssh_command: str | None = None
+    ssh_password: str = ""
     jupyter_url: str | None = None
     codeserver_url: str | None = None
     tensorboard_url: str | None = None

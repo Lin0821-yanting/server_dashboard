@@ -66,3 +66,71 @@ def test_monitor_websocket_stream(client):
         assert "cpu" in payload
         assert "gpus" in payload
 
+
+def test_exclusive_idle_gpu_reports_reserved_light_state(client, monkeypatch):
+    from app.schemas import GpuStatus
+    from app.services.monitor import resource_monitor
+
+    admin_token = login_token(client, "admin", "admin123")
+    u_resp = client.post(
+        "/api/users",
+        headers=auth_headers(admin_token),
+        json={
+            "username": "david",
+            "display_name": "戴同學",
+            "password": "password123",
+            "allow_gpu": True,
+        },
+    )
+    david_id = u_resp.json()["id"]
+    image_id = client.get("/api/images", headers=auth_headers(admin_token)).json()[0]["id"]
+
+    c_resp = client.post(
+        "/api/containers",
+        headers=auth_headers(admin_token),
+        json={
+            "name": "david-idle-exclusive",
+            "user_id": david_id,
+            "image_id": image_id,
+            "cpu_limit": 4.0,
+            "ram_limit_gb": 16,
+            "shm_size_gb": 8,
+            "storage_quota_gb": 50,
+            "gpu_mode": "exclusive",
+        },
+    )
+    assert c_resp.status_code == 201
+    assert c_resp.json()["connections"]["ssh_password"]
+
+    # Simulate an exclusive container that is open but currently running 0% GPU/CPU/RAM load
+    from types import SimpleNamespace
+    import psutil
+
+    monkeypatch.setattr(psutil, "cpu_percent", lambda **_kw: [5.0, 5.0])
+    monkeypatch.setattr(
+        psutil,
+        "virtual_memory",
+        lambda: SimpleNamespace(total=64 * 1024**3, used=16 * 1024**3, available=48 * 1024**3, percent=25.0),
+    )
+    monkeypatch.setattr(
+        resource_monitor,
+        "_simulate_gpus",
+        lambda _running: [
+            GpuStatus(
+                index=0,
+                name="NVIDIA RTX 4500",
+                utilization_percent=0.0,
+                vram_used_mb=800,
+                vram_total_mb=32768,
+                vram_percent=2.4,
+                processes=[],
+            )
+        ],
+    )
+    status_resp = client.get("/api/monitor/status", headers=auth_headers(admin_token))
+    assert status_resp.status_code == 200
+    body = status_resp.json()
+    assert body["overall_state"] == "light"
+    assert "@david" in body["state_label"]
+    assert "待機中" in body["state_label"]
+

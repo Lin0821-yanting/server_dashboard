@@ -6,6 +6,7 @@ import {
   Copy,
   ExternalLink,
   FileText,
+  KeyRound,
   Play,
   RotateCw,
   Square,
@@ -13,6 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { ContainerItem } from "../types";
+import { copyToClipboard } from "../utils/clipboard";
 
 interface ContainerCardProps {
   container: ContainerItem;
@@ -53,14 +55,26 @@ export function ContainerCard({
   onDelete,
 }: ContainerCardProps) {
   const [copiedSsh, setCopiedSsh] = useState(false);
+  const [copiedPw, setCopiedPw] = useState(false);
   const isRunning = container.status === "running";
   const gpuBadge = GPU_MODE_LABEL[container.gpu_mode] ?? GPU_MODE_LABEL.none;
 
-  const copySsh = () => {
+  const copySsh = async () => {
     if (!container.connections.ssh_command) return;
-    void navigator.clipboard.writeText(container.connections.ssh_command);
-    setCopiedSsh(true);
-    setTimeout(() => setCopiedSsh(false), 1800);
+    const ok = await copyToClipboard(container.connections.ssh_command);
+    if (ok) {
+      setCopiedSsh(true);
+      setTimeout(() => setCopiedSsh(false), 1800);
+    }
+  };
+
+  const copyPw = async () => {
+    if (!container.connections.ssh_password) return;
+    const ok = await copyToClipboard(container.connections.ssh_password);
+    if (ok) {
+      setCopiedPw(true);
+      setTimeout(() => setCopiedPw(false), 1800);
+    }
   };
 
   return (
@@ -136,11 +150,28 @@ export function ContainerCard({
               </code>
             </div>
             <button
-              onClick={copySsh}
+              onClick={() => void copySsh()}
               className="shrink-0 flex items-center gap-1 text-xs text-slate-300 hover:text-white px-2 py-1 rounded bg-slate-800 cursor-pointer"
             >
               {copiedSsh ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
               {copiedSsh ? "已複製" : "複製"}
+            </button>
+          </div>
+        )}
+
+        {container.connections.ssh_password && (
+          <div className="flex items-center justify-between gap-2 bg-slate-900 rounded-md px-3 py-1.5 border border-slate-800 text-xs">
+            <div className="flex items-center gap-2 min-w-0 text-slate-300">
+              <KeyRound className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="text-slate-400">SSH / Web VS Code 密碼：</span>
+              <code className="font-mono text-amber-300">{container.connections.ssh_password}</code>
+            </div>
+            <button
+              onClick={() => void copyPw()}
+              className="shrink-0 flex items-center gap-1 text-xs text-slate-300 hover:text-white px-2 py-1 rounded bg-slate-800 cursor-pointer"
+            >
+              {copiedPw ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedPw ? "已複製" : "複製"}
             </button>
           </div>
         )}

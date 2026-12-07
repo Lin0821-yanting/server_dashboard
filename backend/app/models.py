@@ -72,6 +72,7 @@ class ContainerInstance(Base):
     codeserver_port: Mapped[int | None] = mapped_column(Integer, nullable=True)
     extra_port: Mapped[int | None] = mapped_column(Integer, nullable=True)
     jupyter_token: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    ssh_password: Mapped[str] = mapped_column(String(64), default="", nullable=False)
 
     status: Mapped[str] = mapped_column(String(32), default="running", nullable=False)  # "running" | "stopped" | "error"
     notes: Mapped[str] = mapped_column(Text, default="", nullable=False)

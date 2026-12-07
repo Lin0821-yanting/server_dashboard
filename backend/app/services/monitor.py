@@ -210,12 +210,17 @@ class ResourceMonitor:
 
         primary_gpu = gpus[0] if gpus else None
         gpu_busy = (primary_gpu.utilization_percent >= 50 or primary_gpu.vram_percent >= 55) if primary_gpu else False
-        has_exclusive = any(c.gpu_mode == "exclusive" for c in running_containers)
+        gpu_light = (primary_gpu.utilization_percent >= 15 or primary_gpu.vram_percent >= 15) if primary_gpu else False
+        exclusive_containers = [c for c in running_containers if c.gpu_mode == "exclusive"]
 
-        if has_exclusive or gpu_busy or cpu_usage >= 75:
+        if gpu_busy or cpu_usage >= 75 or mem.percent >= 85:
             overall_state = "busy"
             state_label = "高負載訓練中 — 建議先協調或避開大型訓練"
-        elif running_containers or cpu_usage >= 25 or (primary_gpu and primary_gpu.vram_percent >= 15):
+        elif exclusive_containers:
+            owners = ", ".join(f"@{c.owner.username}" for c in exclusive_containers)
+            overall_state = "light"
+            state_label = f"已鎖定 GPU 獨佔（{owners} 待機中 — 目前無高負載運算）"
+        elif running_containers or cpu_usage >= 25 or gpu_light:
             overall_state = "light"
             state_label = "使用中（輕量負載）— 仍有資源餘裕"
         else:

@@ -2,6 +2,13 @@
 
 本專案採用 [Semantic Versioning (SemVer)](https://semver.org/) 語意化版本規範。
 
+## [0.1.3] - 2026-12-07
+### Fixed
+- 修正透過區網 HTTP（如 `http://192.168.x.x:8080`）開啟平台時因瀏覽器安全限制導致 `navigator.clipboard` 失效、無法點擊複製 SSH 指令的問題，新增 `document.execCommand("copy")` 相容備援方案。
+- 修正工作站狀態燈號誤判：當容器設定為「GPU 獨佔」但實際 GPU/CPU/VRAM 尚未進入高負載時，狀態改顯示為「已鎖定 GPU 獨佔（@使用者 待機中 — 目前無高負載運算）」而非直接誤報高負載訓練。
+- 修正容器內缺乏 `openssh-server` 與 `code-server` 導致 SSH / Web VS Code 連線 `Connection refused` 的問題：建立真實容器時會自動安裝並啟動 `sshd` 與 `code-server`，同時為每個容器產生專屬 `ssh_password` 顯示於卡片供複製登入（同步自動補齊現有 SQLite 資料表欄位）。
+- 新增全域 React `ErrorBoundary`，避免意外渲染錯誤造成頁面全黑無法操作。
+
 ## [0.1.2] - 2026-12-07
 ### Fixed
 - 修正前端 Nginx 缺少 SPA Fallback（`try_files $uri $uri/ /index.html`）導致在子路徑按 `F5` 重新整理出現 `404 Not Found` 的問題。

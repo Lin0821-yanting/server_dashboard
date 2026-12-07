@@ -20,7 +20,8 @@ export function AdminImagesPage() {
   const load = useCallback(async (showSpinner = false) => {
     if (showSpinner) setRefreshing(true);
     try {
-      setImages(await api.listImages());
+      const data = await api.listImages();
+      setImages(Array.isArray(data) ? data : []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "無法載入映像檔列表");
     } finally {
@@ -259,7 +260,12 @@ export function AdminImagesPage() {
                     <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
                       <div
                         className="h-full bg-indigo-500 transition-all duration-300"
-                        style={{ width: `${img.pull_percent ?? 8}%` }}
+                        style={{
+                          width: `${Math.max(
+                            5,
+                            Math.min(100, Number(img.pull_percent ?? 8) || 8)
+                          )}%`,
+                        }}
                       />
                     </div>
                     <div className="text-xs text-indigo-300 font-mono">

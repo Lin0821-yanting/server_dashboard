@@ -39,6 +39,7 @@ export interface ImageTemplate {
 
 export interface ContainerConnectionInfo {
   ssh_command: string | null;
+  ssh_password: string;
   jupyter_url: string | null;
   codeserver_url: string | null;
   tensorboard_url: string | null;
