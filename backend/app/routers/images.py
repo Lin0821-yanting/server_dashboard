@@ -16,7 +16,17 @@ def list_images(
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return db.query(ImageTemplate).order_by(ImageTemplate.id.asc()).all()
+    items = db.query(ImageTemplate).order_by(ImageTemplate.id.asc()).all()
+    if container_manager.get_mode() == "real":
+        changed = False
+        for img in items:
+            exists = container_manager.image_exists(img.docker_image)
+            if img.is_pulled != exists:
+                img.is_pulled = exists
+                changed = True
+        if changed:
+            db.commit()
+    return items
 
 
 @router.post("", response_model=ImageTemplateOut, status_code=status.HTTP_201_CREATED)
@@ -46,8 +56,8 @@ def pull_image(
     image = db.get(ImageTemplate, image_id)
     if not image:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="找不到映像檔模板")
-    container_manager.pull_image(image.docker_image)
-    image.is_pulled = True
+    completed_sync = container_manager.pull_image(image.docker_image)
+    image.is_pulled = completed_sync or container_manager.image_exists(image.docker_image)
     db.commit()
     db.refresh(image)
     record_audit(db, admin, "PULL_IMAGE", image.name, image.docker_image)

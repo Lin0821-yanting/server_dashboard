@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { Download, HardDrive, Plus, Trash2 } from "lucide-react";
+import { Download, HardDrive, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { api } from "../api/client";
 import type { ImageTemplate } from "../types";
 
 export function AdminImagesPage() {
   const [images, setImages] = useState<ImageTemplate[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
 
   const [name, setName] = useState("");
@@ -51,8 +52,14 @@ export function AdminImagesPage() {
 
   const handlePull = async (id: number) => {
     setError(null);
+    setNotice(null);
     try {
-      await api.pullImage(id);
+      const updated = await api.pullImage(id);
+      if (!updated.is_pulled) {
+        setNotice(`已觸發背景拉取映像檔「${updated.docker_image}」（大型 CUDA 映像檔需數分鐘，可稍後點擊重新整理確認就緒狀態）`);
+      } else {
+        setNotice(`映像檔「${updated.docker_image}」已就緒。`);
+      }
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "拉取映像檔失敗");
@@ -82,14 +89,29 @@ export function AdminImagesPage() {
           </p>
         </div>
 
-        <button
-          onClick={() => setShowAdd((v) => !v)}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium text-white cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          新增映像檔模板
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => void load()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            重新整理狀態
+          </button>
+          <button
+            onClick={() => setShowAdd((v) => !v)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium text-white cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            新增映像檔模板
+          </button>
+        </div>
       </div>
+
+      {notice && (
+        <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/15 px-4 py-3 text-sm text-indigo-200">
+          {notice}
+        </div>
+      )}
 
       {error && (
         <div className="rounded-xl border border-rose-500/30 bg-rose-500/15 px-4 py-3 text-sm text-rose-300">

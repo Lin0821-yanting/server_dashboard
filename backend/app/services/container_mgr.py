@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 import os
 import secrets
 import socket
+import threading
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -15,6 +16,8 @@ class ContainerManager:
         self.settings = get_settings()
         self._docker_client = None
         self._mode: str | None = None
+        self._pulling_images: set[str] = set()
+        self._pull_errors: dict[str, str] = {}
 
     def get_mode(self) -> str:
         if self._mode is not None:
@@ -160,6 +163,15 @@ class ContainerManager:
         mode = self.get_mode()
 
         if mode == "real":
+            if not self.image_exists(image.docker_image):
+                status_note = "（背景正在下載中，請稍候再試）" if image.docker_image in self._pulling_images else ""
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        f"映像檔 '{image.docker_image}' 尚未下載至工作站本機{status_note}。"
+                        "請先前往「映像檔模板管理」點擊 Pull（或在工作站執行 docker pull）完成下載後再建立容器。"
+                    ),
+                )
             container_id = self._create_real_docker_container(
                 name=payload.name,
                 username=user.username,
@@ -363,10 +375,41 @@ class ContainerManager:
         lines.append(f"[Status] Current state: {instance.status} (last_started_at={started})")
         return "\n".join(lines)
 
+    def image_exists(self, docker_image: str) -> bool:
+        if self.get_mode() != "real" or not self._docker_client:
+            return True
+        try:
+            self._docker_client.images.get(docker_image)
+            return True
+        except Exception:
+            return False
+
+    def is_pulling(self, docker_image: str) -> bool:
+        return docker_image in self._pulling_images
+
+    def get_pull_error(self, docker_image: str) -> str | None:
+        return self._pull_errors.get(docker_image)
+
     def pull_image(self, docker_image: str) -> bool:
-        if self.get_mode() == "real" and self._docker_client:
-            self._docker_client.images.pull(docker_image)
-        return True
+        if self.get_mode() != "real" or not self._docker_client:
+            return True
+        if docker_image in self._pulling_images:
+            return False
+
+        self._pull_errors.pop(docker_image, None)
+        self._pulling_images.add(docker_image)
+
+        def _worker() -> None:
+            try:
+                assert self._docker_client is not None
+                self._docker_client.images.pull(docker_image)
+            except Exception as exc:
+                self._pull_errors[docker_image] = str(exc)
+            finally:
+                self._pulling_images.discard(docker_image)
+
+        threading.Thread(target=_worker, daemon=True).start()
+        return False
 
     def to_schema(self, instance: ContainerInstance) -> ContainerOut:
         host = self.settings.host_public_address
