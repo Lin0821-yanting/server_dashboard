@@ -30,6 +30,10 @@ export interface ImageTemplate {
   has_jupyter: boolean;
   has_codeserver: boolean;
   is_pulled: boolean;
+  pull_status: "ready" | "idle" | "pulling" | "error";
+  pull_progress: string;
+  pull_percent: number | null;
+  pull_error: string | null;
   created_at: string;
 }
 

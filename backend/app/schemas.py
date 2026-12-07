@@ -80,6 +80,10 @@ class ImageTemplateOut(BaseModel):
     has_jupyter: bool
     has_codeserver: bool
     is_pulled: bool
+    pull_status: Literal["ready", "idle", "pulling", "error"] = "idle"
+    pull_progress: str = ""
+    pull_percent: float | None = None
+    pull_error: str | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

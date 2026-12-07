@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { Download, HardDrive, Plus, RefreshCw, Trash2 } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import { AlertCircle, Download, HardDrive, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { api } from "../api/client";
 import type { ImageTemplate } from "../types";
 
@@ -7,6 +7,7 @@ export function AdminImagesPage() {
   const [images, setImages] = useState<ImageTemplate[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
 
   const [name, setName] = useState("");
@@ -16,17 +17,30 @@ export function AdminImagesPage() {
   const [hasJupyter, setHasJupyter] = useState(true);
   const [hasCodeserver, setHasCodeserver] = useState(true);
 
-  const load = async () => {
+  const load = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setRefreshing(true);
     try {
       setImages(await api.listImages());
     } catch (err) {
       setError(err instanceof Error ? err.message : "無法載入映像檔列表");
+    } finally {
+      if (showSpinner) setRefreshing(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     void load();
-  }, []);
+  }, [load]);
+
+  // Auto-poll every 2s while any image is pulling in the background
+  const hasPulling = images.some((img) => img.pull_status === "pulling");
+  useEffect(() => {
+    if (!hasPulling) return;
+    const timer = window.setInterval(() => {
+      void load(false);
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [hasPulling, load]);
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,7 +58,7 @@ export function AdminImagesPage() {
       setName("");
       setDockerImage("");
       setDescription("");
-      await load();
+      await load(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "新增映像檔失敗");
     }
@@ -55,12 +69,12 @@ export function AdminImagesPage() {
     setNotice(null);
     try {
       const updated = await api.pullImage(id);
-      if (!updated.is_pulled) {
-        setNotice(`已觸發背景拉取映像檔「${updated.docker_image}」（大型 CUDA 映像檔需數分鐘，可稍後點擊重新整理確認就緒狀態）`);
-      } else {
+      if (updated.pull_status === "pulling") {
+        setNotice(`已開始於背景拉取「${updated.docker_image}」，頁面每 2 秒會自動更新下載進度。`);
+      } else if (updated.pull_status === "ready") {
         setNotice(`映像檔「${updated.docker_image}」已就緒。`);
       }
-      await load();
+      await load(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "拉取映像檔失敗");
     }
@@ -70,7 +84,7 @@ export function AdminImagesPage() {
     setError(null);
     try {
       await api.deleteImage(id);
-      await load();
+      await load(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "刪除映像檔失敗");
     }
@@ -91,11 +105,12 @@ export function AdminImagesPage() {
 
         <div className="flex items-center gap-2">
           <button
-            onClick={() => void load()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+            onClick={() => void load(true)}
+            disabled={refreshing}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-slate-200 cursor-pointer"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            重新整理狀態
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
+            {refreshing ? "更新中..." : "重新整理狀態"}
           </button>
           <button
             onClick={() => setShowAdd((v) => !v)}
@@ -201,58 +216,105 @@ export function AdminImagesPage() {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {images.map((img) => (
-          <div
-            key={img.id}
-            className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 flex flex-col justify-between gap-4"
-          >
-            <div>
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="font-semibold text-slate-100">{img.name}</h3>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-xs border ${
-                    img.is_pulled
-                      ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                      : "bg-amber-500/15 text-amber-300 border-amber-500/30"
-                  }`}
-                >
-                  {img.is_pulled ? "已就緒" : "待拉取"}
-                </span>
-              </div>
-              <div className="text-xs font-mono text-indigo-300 mt-1">{img.docker_image}</div>
-              <p className="text-xs text-slate-400 mt-2">{img.description || "無說明"}</p>
-            </div>
+        {images.map((img) => {
+          const isPulling = img.pull_status === "pulling";
+          const isError = img.pull_status === "error";
+          const isReady = img.is_pulled && !isPulling;
 
-            <div className="flex items-center justify-between pt-2 border-t border-slate-800/80">
-              <div className="flex gap-1.5 text-[11px] text-slate-400">
-                {img.has_ssh && <span className="px-2 py-0.5 rounded bg-slate-800">SSH</span>}
-                {img.has_jupyter && <span className="px-2 py-0.5 rounded bg-slate-800">Jupyter</span>}
-                {img.has_codeserver && (
-                  <span className="px-2 py-0.5 rounded bg-slate-800">code-server</span>
+          return (
+            <div
+              key={img.id}
+              className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 flex flex-col justify-between gap-4"
+            >
+              <div className="space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="font-semibold text-slate-100">{img.name}</h3>
+                  {isPulling ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs border bg-indigo-500/15 text-indigo-300 border-indigo-500/30">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      拉取中
+                    </span>
+                  ) : isReady ? (
+                    <span className="px-2.5 py-0.5 rounded-full text-xs border bg-emerald-500/15 text-emerald-300 border-emerald-500/30">
+                      已就緒
+                    </span>
+                  ) : isError ? (
+                    <span className="px-2.5 py-0.5 rounded-full text-xs border bg-rose-500/15 text-rose-300 border-rose-500/30">
+                      拉取失敗
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-0.5 rounded-full text-xs border bg-amber-500/15 text-amber-300 border-amber-500/30">
+                      待拉取
+                    </span>
+                  )}
+                </div>
+
+                <div className="text-xs font-mono text-indigo-300 break-all">
+                  {img.docker_image}
+                </div>
+                <p className="text-xs text-slate-400">{img.description || "無說明"}</p>
+
+                {isPulling && (
+                  <div className="pt-2 space-y-1.5">
+                    <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full bg-indigo-500 transition-all duration-300"
+                        style={{ width: `${img.pull_percent ?? 8}%` }}
+                      />
+                    </div>
+                    <div className="text-xs text-indigo-300 font-mono">
+                      {img.pull_progress || "正在背景下載中..."}
+                    </div>
+                  </div>
+                )}
+
+                {isError && img.pull_error && (
+                  <div className="mt-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300 flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span className="break-all">{img.pull_error}</span>
+                  </div>
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
-                {!img.is_pulled && (
+              <div className="flex items-center justify-between pt-2 border-t border-slate-800/80">
+                <div className="flex gap-1.5 text-[11px] text-slate-400">
+                  {img.has_ssh && <span className="px-2 py-0.5 rounded bg-slate-800">SSH</span>}
+                  {img.has_jupyter && (
+                    <span className="px-2 py-0.5 rounded bg-slate-800">Jupyter</span>
+                  )}
+                  {img.has_codeserver && (
+                    <span className="px-2 py-0.5 rounded bg-slate-800">code-server</span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {!isReady && (
+                    <button
+                      disabled={isPulling}
+                      onClick={() => void handlePull(img.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/40 disabled:opacity-50 cursor-pointer"
+                    >
+                      {isPulling ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5" />
+                      )}
+                      {isPulling ? "下載中" : isError ? "重試 Pull" : "Pull"}
+                    </button>
+                  )}
                   <button
-                    onClick={() => void handlePull(img.id)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/40 cursor-pointer"
+                    disabled={isPulling}
+                    onClick={() => void handleDelete(img.id)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs text-rose-300 hover:bg-rose-500/20 disabled:opacity-40 cursor-pointer"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    Pull
+                    <Trash2 className="w-3.5 h-3.5" />
+                    刪除
                   </button>
-                )}
-                <button
-                  onClick={() => void handleDelete(img.id)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs text-rose-300 hover:bg-rose-500/20 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  刪除
-                </button>
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

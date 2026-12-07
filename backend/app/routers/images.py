@@ -11,6 +11,25 @@ from ..services.container_mgr import container_manager
 router = APIRouter(prefix="/api/images", tags=["Images"])
 
 
+def _to_image_out(img: ImageTemplate) -> ImageTemplateOut:
+    state = container_manager.get_image_pull_state(img.docker_image, img.is_pulled)
+    return ImageTemplateOut(
+        id=img.id,
+        name=img.name,
+        docker_image=img.docker_image,
+        description=img.description,
+        has_ssh=img.has_ssh,
+        has_jupyter=img.has_jupyter,
+        has_codeserver=img.has_codeserver,
+        is_pulled=img.is_pulled,
+        pull_status=state["pull_status"],
+        pull_progress=state["pull_progress"],
+        pull_percent=state["pull_percent"],
+        pull_error=state["pull_error"],
+        created_at=img.created_at,
+    )
+
+
 @router.get("", response_model=list[ImageTemplateOut])
 def list_images(
     _: User = Depends(get_current_user),
@@ -26,7 +45,7 @@ def list_images(
                 changed = True
         if changed:
             db.commit()
-    return items
+    return [_to_image_out(img) for img in items]
 
 
 @router.post("", response_model=ImageTemplateOut, status_code=status.HTTP_201_CREATED)
@@ -44,7 +63,7 @@ def create_image(
     db.commit()
     db.refresh(image)
     record_audit(db, admin, "CREATE_IMAGE", image.name, image.docker_image)
-    return image
+    return _to_image_out(image)
 
 
 @router.post("/{image_id}/pull", response_model=ImageTemplateOut)
@@ -61,7 +80,7 @@ def pull_image(
     db.commit()
     db.refresh(image)
     record_audit(db, admin, "PULL_IMAGE", image.name, image.docker_image)
-    return image
+    return _to_image_out(image)
 
 
 @router.delete("/{image_id}", status_code=status.HTTP_204_NO_CONTENT)

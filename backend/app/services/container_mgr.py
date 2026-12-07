@@ -18,6 +18,8 @@ class ContainerManager:
         self._mode: str | None = None
         self._pulling_images: set[str] = set()
         self._pull_errors: dict[str, str] = {}
+        self._pull_progress: dict[str, str] = {}
+        self._pull_percent: dict[str, float | None] = {}
 
     def get_mode(self) -> str:
         if self._mode is not None:
@@ -384,11 +386,41 @@ class ContainerManager:
         except Exception:
             return False
 
-    def is_pulling(self, docker_image: str) -> bool:
-        return docker_image in self._pulling_images
+    def get_image_pull_state(self, docker_image: str, is_pulled: bool) -> dict:
+        if docker_image in self._pulling_images:
+            return {
+                "pull_status": "pulling",
+                "pull_progress": self._pull_progress.get(docker_image, "正在連線 Registry 準備拉取映像檔..."),
+                "pull_percent": self._pull_percent.get(docker_image),
+                "pull_error": None,
+            }
+        if docker_image in self._pull_errors:
+            return {
+                "pull_status": "error",
+                "pull_progress": "",
+                "pull_percent": None,
+                "pull_error": self._pull_errors[docker_image],
+            }
+        if is_pulled:
+            return {
+                "pull_status": "ready",
+                "pull_progress": "已就緒",
+                "pull_percent": 100.0,
+                "pull_error": None,
+            }
+        return {
+            "pull_status": "idle",
+            "pull_progress": "",
+            "pull_percent": None,
+            "pull_error": None,
+        }
 
-    def get_pull_error(self, docker_image: str) -> str | None:
-        return self._pull_errors.get(docker_image)
+    def _split_image_tag(self, docker_image: str) -> tuple[str, str]:
+        last_slash = docker_image.rfind("/")
+        last_colon = docker_image.rfind(":")
+        if last_colon > last_slash:
+            return docker_image[:last_colon], docker_image[last_colon + 1 :]
+        return docker_image, "latest"
 
     def pull_image(self, docker_image: str) -> bool:
         if self.get_mode() != "real" or not self._docker_client:
@@ -397,16 +429,51 @@ class ContainerManager:
             return False
 
         self._pull_errors.pop(docker_image, None)
+        self._pull_progress[docker_image] = "正在連線 Registry 開始下載..."
+        self._pull_percent[docker_image] = 0.0
         self._pulling_images.add(docker_image)
 
         def _worker() -> None:
+            layers_current: dict[str, int] = {}
+            layers_total: dict[str, int] = {}
+            done_layers: set[str] = set()
             try:
                 assert self._docker_client is not None
-                self._docker_client.images.pull(docker_image)
+                repo, tag = self._split_image_tag(docker_image)
+                for event in self._docker_client.api.pull(repo, tag=tag, stream=True, decode=True):
+                    if "error" in event:
+                        raise RuntimeError(event["error"])
+                    layer_id = event.get("id")
+                    status_text = event.get("status", "")
+                    detail = event.get("progressDetail") or {}
+
+                    if layer_id:
+                        if status_text in ("Pull complete", "Already exists"):
+                            done_layers.add(layer_id)
+                            if layer_id in layers_total:
+                                layers_current[layer_id] = layers_total[layer_id]
+                        elif "total" in detail and detail["total"]:
+                            layers_total[layer_id] = int(detail["total"])
+                            layers_current[layer_id] = int(detail.get("current", 0))
+
+                    total_bytes = sum(layers_total.values())
+                    current_bytes = sum(layers_current.values())
+                    if total_bytes > 0:
+                        pct = round(min(99.0, (current_bytes / total_bytes) * 100), 1)
+                        cur_gb = current_bytes / (1024**3)
+                        tot_gb = total_bytes / (1024**3)
+                        self._pull_percent[docker_image] = pct
+                        self._pull_progress[docker_image] = (
+                            f"{status_text or '處理中'} · {cur_gb:.2f} / {tot_gb:.2f} GB ({pct}%)"
+                        )
+                    elif status_text:
+                        self._pull_progress[docker_image] = f"{status_text} ({len(done_layers)} 層完成)"
             except Exception as exc:
                 self._pull_errors[docker_image] = str(exc)
             finally:
                 self._pulling_images.discard(docker_image)
+                self._pull_progress.pop(docker_image, None)
+                self._pull_percent.pop(docker_image, None)
 
         threading.Thread(target=_worker, daemon=True).start()
         return False

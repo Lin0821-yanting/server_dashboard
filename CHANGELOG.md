@@ -2,6 +2,11 @@
 
 本專案採用 [Semantic Versioning (SemVer)](https://semver.org/) 語意化版本規範。
 
+## [0.1.2] - 2026-12-07
+### Fixed
+- 修正前端 Nginx 缺少 SPA Fallback（`try_files $uri $uri/ /index.html`）導致在子路徑按 `F5` 重新整理出現 `404 Not Found` 的問題。
+- 修正映像檔 Pull 進度不可見問題：後端改以串流方式讀取 Docker Registry 拉取進度（下載量 GB、百分比與錯誤訊息），前端每 2 秒自動輪詢顯示進度條並在重新整理後仍可維持狀態顯示。
+
 ## [0.1.1] - 2026-12-07
 ### Fixed
 - 修正拉取大型 GPU Docker 映像檔時同步阻塞請求導致 Nginx 回傳 `HTTP 504 Gateway Timeout` 的問題：
