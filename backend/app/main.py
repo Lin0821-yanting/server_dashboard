@@ -13,13 +13,13 @@ from .services.container_mgr import container_manager
 
 PRESET_IMAGES = [
     {
-        "name": "PyTorch 2.4 + CUDA 12.4 (Lab Standard)",
-        "docker_image": "nvcr.io/nvidia/pytorch:24.07-py3",
-        "description": "內建 PyTorch 2.4、CUDA 12.4、cuDNN、JupyterLab 與 SSHD，適合深度學習訓練",
+        "name": "PyTorch 2.7 + CUDA 12.8 (Blackwell / RTX PRO 4500 適用)",
+        "docker_image": "pytorch/pytorch:2.7.1-cuda12.8-cudnn9-devel",
+        "description": "支援 Blackwell (RTX PRO 4500) 的 CUDA 12.8 PyTorch 映像檔，啟動時自動配置 Jupyter / SSH / Web VS Code",
         "has_ssh": True,
         "has_jupyter": True,
         "has_codeserver": True,
-        "is_pulled": True,
+        "is_pulled": False,
     },
     {
         "name": "TensorFlow 2.16 + CUDA 12.3",
@@ -91,7 +91,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title=settings.app_name,
-        version="0.1.3",
+        version="0.1.4",
         description="實驗室工作站資源監控與 Docker/GPU 容器管理平台",
         lifespan=lifespan,
     )

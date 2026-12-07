@@ -2,6 +2,12 @@
 
 本專案採用 [Semantic Versioning (SemVer)](https://semver.org/) 語意化版本規範。
 
+## [0.1.4] - 2026-12-07
+### Fixed
+- 修正容器啟動腳本因背景符號 `& &&` 導致 `/bin/bash` 語法錯誤使容器反覆重啟、`sshd` 與 `code-server` 無法啟動的問題，並新增腳本語法測試。
+- 修正複製按鈕切換圖示與文字時因 DOM 節點直接並排（或瀏覽器翻譯外掛改動文字節點）觸發 React `NotFoundError: insertBefore` 錯誤的問題。
+- 調整預設 PyTorch 映像檔推薦為 CUDA 12.8（`pytorch/pytorch:2.7.1-cuda12.8-cudnn9-devel`），以支援工作站的 NVIDIA RTX PRO 4500 Blackwell 架構。
+
 ## [0.1.3] - 2026-12-07
 ### Fixed
 - 修正透過區網 HTTP（如 `http://192.168.x.x:8080`）開啟平台時因瀏覽器安全限制導致 `navigator.clipboard` 失效、無法點擊複製 SSH 指令的問題，新增 `document.execCommand("copy")` 相容備援方案。

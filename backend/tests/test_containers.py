@@ -172,3 +172,15 @@ def test_gpu_exclusive_lock_conflict(client):
         },
     )
     assert r2.status_code == 409
+
+
+def test_startup_command_has_valid_shell_syntax():
+    from app.services.container_mgr import container_manager
+
+    cmd = container_manager.build_startup_command(
+        ssh_port=10000,
+        jupyter_port=10001,
+        codeserver_port=10002,
+    )
+    assert "& &&" not in cmd
+    assert "tail -f /tmp/lab-init.log" in cmd

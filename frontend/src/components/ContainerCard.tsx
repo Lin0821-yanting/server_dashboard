@@ -145,16 +145,24 @@ export function ContainerCard({
           <div className="flex items-center justify-between gap-2 bg-slate-900 rounded-md px-3 py-2 border border-slate-800">
             <div className="flex items-center gap-2 min-w-0">
               <Terminal className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-              <code className="text-xs text-sky-300 truncate">
+              <code translate="no" className="text-xs text-sky-300 truncate">
                 {container.connections.ssh_command}
               </code>
             </div>
             <button
+              type="button"
+              translate="no"
               onClick={() => void copySsh()}
               className="shrink-0 flex items-center gap-1 text-xs text-slate-300 hover:text-white px-2 py-1 rounded bg-slate-800 cursor-pointer"
             >
-              {copiedSsh ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              {copiedSsh ? "已複製" : "複製"}
+              <span className="inline-flex items-center">
+                {copiedSsh ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+              </span>
+              <span>{copiedSsh ? "已複製" : "複製"}</span>
             </button>
           </div>
         )}
@@ -164,14 +172,24 @@ export function ContainerCard({
             <div className="flex items-center gap-2 min-w-0 text-slate-300">
               <KeyRound className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <span className="text-slate-400">SSH / Web VS Code 密碼：</span>
-              <code className="font-mono text-amber-300">{container.connections.ssh_password}</code>
+              <code translate="no" className="font-mono text-amber-300">
+                {container.connections.ssh_password}
+              </code>
             </div>
             <button
+              type="button"
+              translate="no"
               onClick={() => void copyPw()}
               className="shrink-0 flex items-center gap-1 text-xs text-slate-300 hover:text-white px-2 py-1 rounded bg-slate-800 cursor-pointer"
             >
-              {copiedPw ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              {copiedPw ? "已複製" : "複製"}
+              <span className="inline-flex items-center">
+                {copiedPw ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+              </span>
+              <span>{copiedPw ? "已複製" : "複製"}</span>
             </button>
           </div>
         )}

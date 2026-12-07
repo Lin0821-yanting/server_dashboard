@@ -216,6 +216,72 @@ class ContainerManager:
         db.refresh(instance)
         return instance
 
+    def build_startup_command(
+        self,
+        ssh_port: int | None,
+        jupyter_port: int | None,
+        codeserver_port: int | None,
+    ) -> str:
+        setup_parts = [
+            "touch /tmp/lab-init.log",
+            "exec >/tmp/lab-init.log 2>&1",
+            "echo '[LabInit] Starting container services...'",
+            "mkdir -p /var/run/sshd /workspace",
+        ]
+        if jupyter_port:
+            setup_parts.append(
+                "if command -v jupyter >/dev/null 2>&1; then "
+                "nohup jupyter lab --ip=0.0.0.0 --port=8888 --no-browser --allow-root "
+                "--ServerApp.token=\"$JUPYTER_TOKEN\" --ServerApp.allow_origin='*' "
+                "--notebook-dir=/workspace >/tmp/jupyter.log 2>&1 & "
+                "echo '[LabInit] JupyterLab started on :8888'; fi"
+            )
+
+        bg_steps: list[str] = []
+        if jupyter_port:
+            bg_steps.append(
+                "if ! command -v jupyter >/dev/null 2>&1 && command -v pip >/dev/null 2>&1; then "
+                "echo '[LabInit] Installing jupyterlab...'; "
+                "pip install -q jupyterlab >/tmp/jupyter-install.log 2>&1 || true; "
+                "if command -v jupyter >/dev/null 2>&1; then "
+                "nohup jupyter lab --ip=0.0.0.0 --port=8888 --no-browser --allow-root "
+                "--ServerApp.token=\"$JUPYTER_TOKEN\" --ServerApp.allow_origin='*' "
+                "--notebook-dir=/workspace >/tmp/jupyter.log 2>&1 & "
+                "echo '[LabInit] JupyterLab ready on :8888'; fi; fi"
+            )
+        if ssh_port:
+            bg_steps.append(
+                "if ! command -v sshd >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then "
+                "echo '[LabInit] Installing openssh-server...'; "
+                "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server curl >/dev/null; "
+                "fi; "
+                "if command -v sshd >/dev/null 2>&1; then "
+                "mkdir -p /var/run/sshd; "
+                "echo \"root:$SSH_PASSWORD\" | chpasswd; "
+                "sed -i 's/#*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config; "
+                "sed -i 's/#*PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config; "
+                "/usr/sbin/sshd && echo '[LabInit] sshd ready on :22'; "
+                "else echo '[LabInit] sshd unavailable'; fi"
+            )
+        if codeserver_port:
+            bg_steps.append(
+                "if ! command -v code-server >/dev/null 2>&1; then "
+                "echo '[LabInit] Installing code-server...'; "
+                "if ! command -v curl >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then "
+                "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl >/dev/null; fi; "
+                "curl -fsSL https://code-server.dev/install.sh | sh >/tmp/codeserver-install.log 2>&1 || true; "
+                "fi; "
+                "if command -v code-server >/dev/null 2>&1; then "
+                "PASSWORD=\"$SSH_PASSWORD\" nohup code-server --bind-addr 0.0.0.0:8080 --auth password /workspace >/tmp/codeserver.log 2>&1 & "
+                "echo '[LabInit] code-server ready on :8080'; "
+                "else echo '[LabInit] code-server install failed (check /tmp/codeserver-install.log)'; fi"
+            )
+
+        prefix = " && ".join(setup_parts)
+        if bg_steps:
+            return f"{prefix} && ( {'; '.join(bg_steps)} ) >>/tmp/lab-init.log 2>&1 & tail -f /tmp/lab-init.log"
+        return f"{prefix} && tail -f /tmp/lab-init.log"
+
     def _create_real_docker_container(
         self,
         name: str,
@@ -257,51 +323,11 @@ class ContainerManager:
                 docker.types.DeviceRequest(count=-1, capabilities=[["gpu"]])
             )
 
-        setup_parts = [
-            "exec >/tmp/lab-init.log 2>&1",
-            "echo '[LabInit] Starting container services...'",
-            "mkdir -p /var/run/sshd /workspace",
-        ]
-        if jupyter_port:
-            setup_parts.append(
-                "if command -v jupyter >/dev/null 2>&1; then "
-                "nohup jupyter lab --ip=0.0.0.0 --port=8888 --no-browser --allow-root "
-                "--ServerApp.token=\"$JUPYTER_TOKEN\" --ServerApp.allow_origin='*' "
-                "--notebook-dir=/workspace >/tmp/jupyter.log 2>&1 & "
-                "echo '[LabInit] JupyterLab started on :8888'; fi"
-            )
-        if ssh_port or codeserver_port:
-            bg_steps = []
-            if ssh_port:
-                bg_steps.append(
-                    "if ! command -v sshd >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then "
-                    "echo '[LabInit] Installing openssh-server...'; "
-                    "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server curl >/dev/null; "
-                    "fi; "
-                    "if command -v sshd >/dev/null 2>&1; then "
-                    "mkdir -p /var/run/sshd; "
-                    "echo \"root:$SSH_PASSWORD\" | chpasswd; "
-                    "sed -i 's/#*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config; "
-                    "sed -i 's/#*PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config; "
-                    "/usr/sbin/sshd && echo '[LabInit] sshd ready on :22'; "
-                    "else echo '[LabInit] sshd unavailable'; fi"
-                )
-            if codeserver_port:
-                bg_steps.append(
-                    "if ! command -v code-server >/dev/null 2>&1; then "
-                    "echo '[LabInit] Installing code-server...'; "
-                    "if ! command -v curl >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then "
-                    "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl >/dev/null; fi; "
-                    "curl -fsSL https://code-server.dev/install.sh | sh >/tmp/codeserver-install.log 2>&1 || true; "
-                    "fi; "
-                    "if command -v code-server >/dev/null 2>&1; then "
-                    "PASSWORD=\"$SSH_PASSWORD\" nohup code-server --bind-addr 0.0.0.0:8080 --auth password /workspace >/tmp/codeserver.log 2>&1 & "
-                    "echo '[LabInit] code-server ready on :8080'; "
-                    "else echo '[LabInit] code-server install failed (check /tmp/codeserver-install.log)'; fi"
-                )
-            setup_parts.append(f"( {'; '.join(bg_steps)} ) >>/tmp/lab-init.log 2>&1 &")
-
-        startup_cmd = " && ".join(setup_parts) + " && tail -f /tmp/lab-init.log"
+        startup_cmd = self.build_startup_command(
+            ssh_port=ssh_port,
+            jupyter_port=jupyter_port,
+            codeserver_port=codeserver_port,
+        )
 
         try:
             container = self._docker_client.containers.run(
