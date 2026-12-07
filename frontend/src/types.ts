@@ -1,0 +1,156 @@
+export type Role = "admin" | "user";
+export type GpuMode = "none" | "shared" | "exclusive";
+
+export interface UserSummary {
+  id: number;
+  username: string;
+  display_name: string;
+  email: string;
+  role: Role;
+  is_active: boolean;
+  max_cpu_cores: number;
+  max_ram_gb: number;
+  max_storage_gb: number;
+  allow_gpu: boolean;
+  created_at: string;
+}
+
+export interface TokenResponse {
+  access_token: string;
+  token_type: string;
+  user: UserSummary;
+}
+
+export interface ImageTemplate {
+  id: number;
+  name: string;
+  docker_image: string;
+  description: string;
+  has_ssh: boolean;
+  has_jupyter: boolean;
+  has_codeserver: boolean;
+  is_pulled: boolean;
+  created_at: string;
+}
+
+export interface ContainerConnectionInfo {
+  ssh_command: string | null;
+  jupyter_url: string | null;
+  codeserver_url: string | null;
+  tensorboard_url: string | null;
+  jupyter_token: string;
+  workspace_path: string;
+  datasets_path: string | null;
+}
+
+export interface ContainerItem {
+  id: number;
+  container_id: string;
+  name: string;
+  user_id: number;
+  owner_username: string;
+  owner_display_name: string;
+  image_id: number;
+  image_name: string;
+  docker_image: string;
+  mode: "real" | "simulation";
+  cpu_limit: number;
+  ram_limit_gb: number;
+  shm_size_gb: number;
+  storage_quota_gb: number;
+  gpu_mode: GpuMode;
+  mount_datasets: boolean;
+  ssh_port: number | null;
+  jupyter_port: number | null;
+  codeserver_port: number | null;
+  extra_port: number | null;
+  status: string;
+  notes: string;
+  last_started_at: string | null;
+  created_at: string;
+  connections: ContainerConnectionInfo;
+}
+
+export interface CpuStatus {
+  model: string;
+  physical_cores: number;
+  logical_cores: number;
+  usage_percent: number;
+  per_core_percent: number[];
+  temperature_c: number | null;
+}
+
+export interface MemoryStatus {
+  total_gb: number;
+  used_gb: number;
+  available_gb: number;
+  usage_percent: number;
+}
+
+export interface DiskStatus {
+  mount_point: string;
+  total_gb: number;
+  used_gb: number;
+  free_gb: number;
+  usage_percent: number;
+}
+
+export interface GpuProcessInfo {
+  pid: number;
+  process_name: string;
+  used_vram_mb: number;
+  container_name: string | null;
+  owner_username: string | null;
+}
+
+export interface GpuStatus {
+  index: number;
+  name: string;
+  utilization_percent: number;
+  vram_used_mb: number;
+  vram_total_mb: number;
+  vram_percent: number;
+  temperature_c: number | null;
+  power_draw_w: number | null;
+  power_limit_w: number | null;
+  processes: GpuProcessInfo[];
+}
+
+export interface ActiveContainerBrief {
+  id: number;
+  name: string;
+  owner_username: string;
+  owner_display_name: string;
+  image_name: string;
+  gpu_mode: string;
+  cpu_limit: number;
+  ram_limit_gb: number;
+  estimated_vram_mb: number;
+  last_started_at: string | null;
+}
+
+export interface WorkstationStatus {
+  workstation_name: string;
+  mode: "real" | "simulation";
+  overall_state: "idle" | "light" | "busy";
+  state_label: string;
+  uptime_seconds: number;
+  cpu: CpuStatus;
+  memory: MemoryStatus;
+  disk: DiskStatus;
+  gpus: GpuStatus[];
+  running_containers_count: number;
+  total_containers_count: number;
+  active_containers: ActiveContainerBrief[];
+  timestamp: string;
+}
+
+export interface AuditLogItem {
+  id: number;
+  actor_id: number | null;
+  actor_username: string;
+  action: string;
+  target: string;
+  detail: string;
+  created_at: string;
+}

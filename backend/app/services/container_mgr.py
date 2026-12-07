@@ -1,0 +1,420 @@
+from datetime import datetime, timezone
+import os
+import secrets
+import socket
+from fastapi import HTTPException, status
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..models import ContainerInstance, ImageTemplate, User
+from ..schemas import ContainerConnectionInfo, ContainerCreate, ContainerOut
+
+
+class ContainerManager:
+    def __init__(self) -> None:
+        self.settings = get_settings()
+        self._docker_client = None
+        self._mode: str | None = None
+
+    def get_mode(self) -> str:
+        if self._mode is not None:
+            return self._mode
+
+        requested = self.settings.docker_mode.lower()
+        if requested == "simulation":
+            self._mode = "simulation"
+            return self._mode
+
+        try:
+            import docker
+
+            client = docker.from_env()
+            client.ping()
+            self._docker_client = client
+            self._mode = "real"
+            return self._mode
+        except Exception as exc:
+            if requested == "real":
+                raise RuntimeError(f"Docker Engine unavailable in 'real' mode: {exc}") from exc
+            self._mode = "simulation"
+            return self._mode
+
+    def _is_port_free_on_host(self, port: int) -> bool:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(0.1)
+            return s.connect_ex(("127.0.0.1", port)) != 0
+
+    def allocate_ports(self, db: Session, count: int) -> list[int]:
+        used_ports: set[int] = set()
+        rows = db.query(
+            ContainerInstance.ssh_port,
+            ContainerInstance.jupyter_port,
+            ContainerInstance.codeserver_port,
+            ContainerInstance.extra_port,
+        ).all()
+        for ssh_p, jup_p, code_p, ext_p in rows:
+            for p in (ssh_p, jup_p, code_p, ext_p):
+                if p is not None:
+                    used_ports.add(p)
+
+        allocated: list[int] = []
+        for candidate in range(self.settings.port_range_start, self.settings.port_range_end + 1):
+            if candidate in used_ports or candidate in allocated:
+                continue
+            if self._is_port_free_on_host(candidate):
+                allocated.append(candidate)
+                if len(allocated) == count:
+                    return allocated
+
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No available ports left in configured port range",
+        )
+
+    def check_gpu_conflict(self, db: Session, target_gpu_mode: str, exclude_container_id: int | None = None) -> None:
+        if target_gpu_mode == "none":
+            return
+
+        query = db.query(ContainerInstance).filter(ContainerInstance.status == "running")
+        if exclude_container_id is not None:
+            query = query.filter(ContainerInstance.id != exclude_container_id)
+        running = query.all()
+
+        if target_gpu_mode == "exclusive":
+            gpu_users = [c for c in running if c.gpu_mode != "none"]
+            if gpu_users:
+                names = ", ".join(f"{c.name} ({c.owner.username})" for c in gpu_users)
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"無法啟動獨佔 GPU 模式，目前已有容器使用 GPU：{names}",
+                )
+        elif target_gpu_mode == "shared":
+            exclusive_holders = [c for c in running if c.gpu_mode == "exclusive"]
+            if exclusive_holders:
+                names = ", ".join(f"{c.name} ({c.owner.username})" for c in exclusive_holders)
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"目前 RTX 4500 已被獨佔訓練容器鎖定：{names}",
+                )
+
+    def validate_user_quotas(self, user: User, payload: ContainerCreate) -> None:
+        if payload.cpu_limit > user.max_cpu_cores:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"CPU 配額 ({payload.cpu_limit}) 超過使用者上限 ({user.max_cpu_cores} cores)",
+            )
+        if payload.ram_limit_gb > user.max_ram_gb:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"RAM 配額 ({payload.ram_limit_gb} GB) 超過使用者上限 ({user.max_ram_gb} GB)",
+            )
+        if payload.storage_quota_gb > user.max_storage_gb:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"儲存配額 ({payload.storage_quota_gb} GB) 超過使用者上限 ({user.max_storage_gb} GB)",
+            )
+        if payload.gpu_mode != "none" and not user.allow_gpu:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="該使用者目前未被授權使用 GPU 資源",
+            )
+
+    def create_container(self, db: Session, payload: ContainerCreate) -> ContainerInstance:
+        user = db.get(User, payload.user_id)
+        if not user or not user.is_active:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="找不到目標使用者或帳號已停用")
+
+        image = db.get(ImageTemplate, payload.image_id)
+        if not image:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="找不到指定的映像檔模板")
+
+        existing = db.query(ContainerInstance).filter(ContainerInstance.name == payload.name).first()
+        if existing:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"容器名稱 '{payload.name}' 已存在")
+
+        self.validate_user_quotas(user, payload)
+        self.check_gpu_conflict(db, payload.gpu_mode)
+
+        ports_needed = 1  # extra_port (e.g. TensorBoard)
+        if image.has_ssh:
+            ports_needed += 1
+        if image.has_jupyter:
+            ports_needed += 1
+        if image.has_codeserver:
+            ports_needed += 1
+
+        allocated = self.allocate_ports(db, ports_needed)
+        idx = 0
+        ssh_port = allocated[idx] if image.has_ssh else None
+        if image.has_ssh:
+            idx += 1
+        jupyter_port = allocated[idx] if image.has_jupyter else None
+        if image.has_jupyter:
+            idx += 1
+        codeserver_port = allocated[idx] if image.has_codeserver else None
+        if image.has_codeserver:
+            idx += 1
+        extra_port = allocated[idx]
+
+        jupyter_token = secrets.token_hex(12)
+        mode = self.get_mode()
+
+        if mode == "real":
+            container_id = self._create_real_docker_container(
+                name=payload.name,
+                username=user.username,
+                image=image,
+                payload=payload,
+                ssh_port=ssh_port,
+                jupyter_port=jupyter_port,
+                codeserver_port=codeserver_port,
+                extra_port=extra_port,
+                jupyter_token=jupyter_token,
+            )
+        else:
+            container_id = f"sim-{secrets.token_hex(6)}"
+
+        instance = ContainerInstance(
+            container_id=container_id,
+            name=payload.name,
+            user_id=user.id,
+            image_id=image.id,
+            cpu_limit=payload.cpu_limit,
+            ram_limit_gb=payload.ram_limit_gb,
+            shm_size_gb=payload.shm_size_gb,
+            storage_quota_gb=payload.storage_quota_gb,
+            gpu_mode=payload.gpu_mode,
+            mount_datasets=payload.mount_datasets,
+            ssh_port=ssh_port,
+            jupyter_port=jupyter_port,
+            codeserver_port=codeserver_port,
+            extra_port=extra_port,
+            jupyter_token=jupyter_token,
+            status="running",
+            notes=payload.notes,
+            last_started_at=datetime.now(timezone.utc),
+        )
+        db.add(instance)
+        db.commit()
+        db.refresh(instance)
+        return instance
+
+    def _create_real_docker_container(
+        self,
+        name: str,
+        username: str,
+        image: ImageTemplate,
+        payload: ContainerCreate,
+        ssh_port: int | None,
+        jupyter_port: int | None,
+        codeserver_port: int | None,
+        extra_port: int | None,
+        jupyter_token: str,
+    ) -> str:
+        import docker
+
+        assert self._docker_client is not None
+        user_workspace = os.path.join(self.settings.host_workspace_root, username, name)
+        os.makedirs(user_workspace, exist_ok=True)
+
+        volumes: dict[str, dict[str, str]] = {
+            user_workspace: {"bind": "/workspace", "mode": "rw"}
+        }
+        if payload.mount_datasets and os.path.exists(self.settings.host_datasets_root):
+            volumes[self.settings.host_datasets_root] = {"bind": "/datasets", "mode": "ro"}
+
+        port_bindings: dict[str, int] = {}
+        if ssh_port:
+            port_bindings["22/tcp"] = ssh_port
+        if jupyter_port:
+            port_bindings["8888/tcp"] = jupyter_port
+        if codeserver_port:
+            port_bindings["8080/tcp"] = codeserver_port
+        if extra_port:
+            port_bindings["6006/tcp"] = extra_port
+
+        device_requests = []
+        if payload.gpu_mode != "none":
+            device_requests.append(
+                docker.types.DeviceRequest(count=-1, capabilities=[["gpu"]])
+            )
+
+        startup_cmd = (
+            "mkdir -p /var/run/sshd /workspace && "
+            "if command -v sshd >/dev/null 2>&1; then /usr/sbin/sshd; fi && "
+            "if command -v jupyter >/dev/null 2>&1; then "
+            "nohup jupyter lab --ip=0.0.0.0 --port=8888 --no-browser --allow-root "
+            "--ServerApp.token=\"$JUPYTER_TOKEN\" --ServerApp.allow_origin='*' "
+            "--notebook-dir=/workspace >/tmp/jupyter.log 2>&1 & fi && "
+            "if command -v code-server >/dev/null 2>&1; then "
+            "nohup code-server --bind-addr 0.0.0.0:8080 --auth none /workspace >/tmp/codeserver.log 2>&1 & fi && "
+            "tail -f /dev/null"
+        )
+
+        try:
+            container = self._docker_client.containers.run(
+                image=image.docker_image,
+                name=name,
+                detach=True,
+                nano_cpus=int(payload.cpu_limit * 1_000_000_000),
+                mem_limit=f"{payload.ram_limit_gb}g",
+                shm_size=f"{payload.shm_size_gb}g",
+                ports=port_bindings,
+                volumes=volumes,
+                device_requests=device_requests,
+                environment={
+                    "JUPYTER_TOKEN": jupyter_token,
+                    "LAB_USER": username,
+                },
+                restart_policy={"Name": "unless-stopped"},
+                command=["/bin/sh", "-c", startup_cmd],
+            )
+            return container.id[:12]
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Docker 建立容器失敗：{exc}",
+            ) from exc
+
+    def start_container(self, db: Session, instance: ContainerInstance) -> ContainerInstance:
+        if instance.status == "running":
+            return instance
+
+        self.check_gpu_conflict(db, instance.gpu_mode, exclude_container_id=instance.id)
+        if self.get_mode() == "real" and self._docker_client:
+            try:
+                c = self._docker_client.containers.get(instance.container_id)
+                c.start()
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=f"Docker 啟動容器失敗：{exc}") from exc
+
+        instance.status = "running"
+        instance.last_started_at = datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(instance)
+        return instance
+
+    def stop_container(self, db: Session, instance: ContainerInstance) -> ContainerInstance:
+        if instance.status == "stopped":
+            return instance
+
+        if self.get_mode() == "real" and self._docker_client:
+            try:
+                c = self._docker_client.containers.get(instance.container_id)
+                c.stop(timeout=10)
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=f"Docker 停止容器失敗：{exc}") from exc
+
+        instance.status = "stopped"
+        db.commit()
+        db.refresh(instance)
+        return instance
+
+    def restart_container(self, db: Session, instance: ContainerInstance) -> ContainerInstance:
+        self.check_gpu_conflict(db, instance.gpu_mode, exclude_container_id=instance.id)
+        if self.get_mode() == "real" and self._docker_client:
+            try:
+                c = self._docker_client.containers.get(instance.container_id)
+                c.restart(timeout=10)
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=f"Docker 重啟容器失敗：{exc}") from exc
+
+        instance.status = "running"
+        instance.last_started_at = datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(instance)
+        return instance
+
+    def delete_container(self, db: Session, instance: ContainerInstance) -> None:
+        if self.get_mode() == "real" and self._docker_client:
+            try:
+                c = self._docker_client.containers.get(instance.container_id)
+                c.remove(force=True)
+            except Exception:
+                pass
+        db.delete(instance)
+        db.commit()
+
+    def get_logs(self, instance: ContainerInstance, tail: int = 120) -> str:
+        if self.get_mode() == "real" and self._docker_client:
+            try:
+                c = self._docker_client.containers.get(instance.container_id)
+                return c.logs(tail=tail).decode("utf-8", errors="replace")
+            except Exception as exc:
+                return f"[Error reading Docker logs] {exc}"
+
+        started = instance.last_started_at.isoformat() if instance.last_started_at else "N/A"
+        lines = [
+            f"[LabWorkstation] Container '{instance.name}' ({instance.container_id}) - Mode: simulation",
+            f"[Init] Image: {instance.image.docker_image}",
+            f"[Init] Limits: CPU={instance.cpu_limit} cores, RAM={instance.ram_limit_gb}GB, SHM={instance.shm_size_gb}GB, GPU={instance.gpu_mode}",
+            f"[Mount] /workspace -> {self.settings.host_workspace_root}/{instance.owner.username}/{instance.name} (rw)",
+        ]
+        if instance.mount_datasets:
+            lines.append(f"[Mount] /datasets -> {self.settings.host_datasets_root} (ro)")
+        if instance.ssh_port:
+            lines.append(f"[Service] sshd listening on port 22 -> host:{instance.ssh_port}")
+        if instance.jupyter_port:
+            lines.append(
+                f"[Service] JupyterLab running at http://0.0.0.0:8888/?token={instance.jupyter_token} -> host:{instance.jupyter_port}"
+            )
+        if instance.codeserver_port:
+            lines.append(f"[Service] code-server running on port 8080 -> host:{instance.codeserver_port}")
+        lines.append(f"[Status] Current state: {instance.status} (last_started_at={started})")
+        return "\n".join(lines)
+
+    def pull_image(self, docker_image: str) -> bool:
+        if self.get_mode() == "real" and self._docker_client:
+            self._docker_client.images.pull(docker_image)
+        return True
+
+    def to_schema(self, instance: ContainerInstance) -> ContainerOut:
+        host = self.settings.host_public_address
+        ssh_cmd = f"ssh -p {instance.ssh_port} root@{host}" if instance.ssh_port else None
+        jupyter_url = (
+            f"http://{host}:{instance.jupyter_port}/?token={instance.jupyter_token}"
+            if instance.jupyter_port
+            else None
+        )
+        codeserver_url = f"http://{host}:{instance.codeserver_port}" if instance.codeserver_port else None
+        tensorboard_url = f"http://{host}:{instance.extra_port}" if instance.extra_port else None
+
+        mode = "real" if self.get_mode() == "real" else "simulation"
+        return ContainerOut(
+            id=instance.id,
+            container_id=instance.container_id,
+            name=instance.name,
+            user_id=instance.user_id,
+            owner_username=instance.owner.username,
+            owner_display_name=instance.owner.display_name,
+            image_id=instance.image_id,
+            image_name=instance.image.name,
+            docker_image=instance.image.docker_image,
+            mode=mode,
+            cpu_limit=instance.cpu_limit,
+            ram_limit_gb=instance.ram_limit_gb,
+            shm_size_gb=instance.shm_size_gb,
+            storage_quota_gb=instance.storage_quota_gb,
+            gpu_mode=instance.gpu_mode,  # type: ignore[arg-type]
+            mount_datasets=instance.mount_datasets,
+            ssh_port=instance.ssh_port,
+            jupyter_port=instance.jupyter_port,
+            codeserver_port=instance.codeserver_port,
+            extra_port=instance.extra_port,
+            status=instance.status,
+            notes=instance.notes,
+            last_started_at=instance.last_started_at,
+            created_at=instance.created_at,
+            connections=ContainerConnectionInfo(
+                ssh_command=ssh_cmd,
+                jupyter_url=jupyter_url,
+                codeserver_url=codeserver_url,
+                tensorboard_url=tensorboard_url,
+                jupyter_token=instance.jupyter_token,
+                workspace_path=f"{self.settings.host_workspace_root}/{instance.owner.username}/{instance.name}",
+                datasets_path=self.settings.host_datasets_root if instance.mount_datasets else None,
+            ),
+        )
+
+
+container_manager = ContainerManager()

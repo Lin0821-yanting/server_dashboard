@@ -1,0 +1,110 @@
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session
+
+from .auth import hash_password
+from .config import get_settings
+from .database import Base, SessionLocal, engine
+from .models import ImageTemplate, User
+from .routers import audit, auth, containers, images, monitor, users
+from .services.container_mgr import container_manager
+
+PRESET_IMAGES = [
+    {
+        "name": "PyTorch 2.4 + CUDA 12.4 (Lab Standard)",
+        "docker_image": "nvcr.io/nvidia/pytorch:24.07-py3",
+        "description": "內建 PyTorch 2.4、CUDA 12.4、cuDNN、JupyterLab 與 SSHD，適合深度學習訓練",
+        "has_ssh": True,
+        "has_jupyter": True,
+        "has_codeserver": True,
+        "is_pulled": True,
+    },
+    {
+        "name": "TensorFlow 2.16 + CUDA 12.3",
+        "docker_image": "nvcr.io/nvidia/tensorflow:24.06-tf2-py3",
+        "description": "NVIDIA 官方 TensorFlow 2 GPU 開發映像檔",
+        "has_ssh": True,
+        "has_jupyter": True,
+        "has_codeserver": False,
+        "is_pulled": True,
+    },
+    {
+        "name": "Ubuntu 22.04 + Conda (CPU/前處理)",
+        "docker_image": "continuumio/miniconda3:latest",
+        "description": "輕量級 Python/Conda 環境，適合資料前處理與一般開發測試",
+        "has_ssh": True,
+        "has_jupyter": True,
+        "has_codeserver": True,
+        "is_pulled": True,
+    },
+]
+
+
+def seed_initial_data(db: Session) -> None:
+    settings = get_settings()
+    admin = db.query(User).filter(User.username == settings.default_admin_username).first()
+    if not admin:
+        admin = User(
+            username=settings.default_admin_username,
+            display_name="實驗室管理員",
+            email="admin@lab.local",
+            password_hash=hash_password(settings.default_admin_password),
+            role="admin",
+            max_cpu_cores=20.0,
+            max_ram_gb=64,
+            max_storage_gb=1000,
+            allow_gpu=True,
+        )
+        db.add(admin)
+
+    if db.query(ImageTemplate).count() == 0:
+        for tpl in PRESET_IMAGES:
+            db.add(ImageTemplate(**tpl))
+
+    db.commit()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        seed_initial_data(db)
+    finally:
+        db.close()
+    yield
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    app = FastAPI(
+        title=settings.app_name,
+        version="0.1.0",
+        description="實驗室工作站資源監控與 Docker/GPU 容器管理平台",
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    app.include_router(auth.router)
+    app.include_router(monitor.router)
+    app.include_router(users.router)
+    app.include_router(images.router)
+    app.include_router(containers.router)
+    app.include_router(audit.router)
+
+    @app.get("/api/health")
+    def health():
+        return {"status": "ok", "mode": container_manager.get_mode()}
+
+    return app
+
+
+app = create_app()

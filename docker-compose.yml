@@ -1,0 +1,46 @@
+services:
+  backend:
+    build: ./backend
+    container_name: lab-ws-backend
+    restart: unless-stopped
+    pid: "host"
+    environment:
+      - JWT_SECRET=${JWT_SECRET:-change-this-secret-on-lab-server}
+      - DATABASE_URL=sqlite:////app/data/lab_server.db
+      - HOST_WORKSPACE_ROOT=${HOST_WORKSPACE_ROOT:-/lab_data/users}
+      - HOST_DATASETS_ROOT=${HOST_DATASETS_ROOT:-/lab_data/datasets}
+      - HOST_PUBLIC_ADDRESS=${HOST_PUBLIC_ADDRESS:-localhost}
+      - DOCKER_MODE=${DOCKER_MODE:-auto}
+      - DEFAULT_ADMIN_USERNAME=${DEFAULT_ADMIN_USERNAME:-admin}
+      - DEFAULT_ADMIN_PASSWORD=${DEFAULT_ADMIN_PASSWORD:-admin123}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./data:/app/data
+      - ${HOST_WORKSPACE_ROOT:-/lab_data/users}:${HOST_WORKSPACE_ROOT:-/lab_data/users}
+      - ${HOST_DATASETS_ROOT:-/lab_data/datasets}:${HOST_DATASETS_ROOT:-/lab_data/datasets}:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [utility]
+
+  frontend:
+    build: ./frontend
+    container_name: lab-ws-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+
+  gateway:
+    image: nginx:1.27-alpine
+    container_name: lab-ws-gateway
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - backend
+      - frontend

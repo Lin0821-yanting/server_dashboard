@@ -1,0 +1,71 @@
+from conftest import auth_headers, login_token
+
+
+def test_admin_login_and_me(client):
+    token = login_token(client, "admin", "admin123")
+    resp = client.get("/api/auth/me", headers=auth_headers(token))
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["username"] == "admin"
+    assert data["role"] == "admin"
+
+
+def test_admin_user_crud_and_rbac(client):
+    admin_token = login_token(client, "admin", "admin123")
+
+    # Create student user
+    create_resp = client.post(
+        "/api/users",
+        headers=auth_headers(admin_token),
+        json={
+            "username": "alice",
+            "display_name": "王小明",
+            "email": "alice@lab.edu",
+            "password": "password123",
+            "role": "user",
+            "max_cpu_cores": 8.0,
+            "max_ram_gb": 32,
+            "max_storage_gb": 100,
+            "allow_gpu": True,
+        },
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    alice_id = create_resp.json()["id"]
+
+    # Duplicate username rejected
+    dup_resp = client.post(
+        "/api/users",
+        headers=auth_headers(admin_token),
+        json={
+            "username": "alice",
+            "display_name": "Duplicate",
+            "password": "password123",
+        },
+    )
+    assert dup_resp.status_code == 409
+
+    # Student logs in and cannot access admin users list
+    alice_token = login_token(client, "alice", "password123")
+    forbidden_resp = client.get("/api/users", headers=auth_headers(alice_token))
+    assert forbidden_resp.status_code == 403
+
+    # Student changes password
+    pw_resp = client.post(
+        "/api/auth/password",
+        headers=auth_headers(alice_token),
+        json={"current_password": "password123", "new_password": "newpass456"},
+    )
+    assert pw_resp.status_code == 200
+    assert login_token(client, "alice", "newpass456")
+
+    # Admin updates quota & deletes user
+    patch_resp = client.patch(
+        f"/api/users/{alice_id}",
+        headers=auth_headers(admin_token),
+        json={"max_ram_gb": 48},
+    )
+    assert patch_resp.status_code == 200
+    assert patch_resp.json()["max_ram_gb"] == 48
+
+    del_resp = client.delete(f"/api/users/{alice_id}", headers=auth_headers(admin_token))
+    assert del_resp.status_code == 204

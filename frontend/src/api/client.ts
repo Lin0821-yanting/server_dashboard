@@ -1,0 +1,174 @@
+import type {
+  AuditLogItem,
+  ContainerItem,
+  GpuMode,
+  ImageTemplate,
+  TokenResponse,
+  UserSummary,
+  WorkstationStatus,
+} from "../types";
+
+const TOKEN_KEY = "lab_ws_token";
+
+export function getStoredToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setStoredToken(token: string | null): void {
+  if (token) {
+    localStorage.setItem(TOKEN_KEY, token);
+  } else {
+    localStorage.removeItem(TOKEN_KEY);
+  }
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = getStoredToken();
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(options.headers as Record<string, string> | undefined),
+  };
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+
+  const res = await fetch(path, { ...options, headers });
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const body = await res.json();
+      if (body?.detail) detail = body.detail;
+    } catch {
+      // ignore json parse failure
+    }
+    throw new Error(detail);
+  }
+  if (res.status === 204) {
+    return undefined as T;
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  login: (username: string, password: string) =>
+    request<TokenResponse>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    }),
+  me: () => request<UserSummary>("/api/auth/me"),
+  changePassword: (current_password: string, new_password: string) =>
+    request<{ message: string }>("/api/auth/password", {
+      method: "POST",
+      body: JSON.stringify({ current_password, new_password }),
+    }),
+
+  getMonitorStatus: () => request<WorkstationStatus>("/api/monitor/status"),
+
+  listUsers: () => request<UserSummary[]>("/api/users"),
+  createUser: (payload: {
+    username: string;
+    display_name: string;
+    email: string;
+    password: string;
+    role: "admin" | "user";
+    max_cpu_cores: number;
+    max_ram_gb: number;
+    max_storage_gb: number;
+    allow_gpu: boolean;
+  }) =>
+    request<UserSummary>("/api/users", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateUser: (
+    userId: number,
+    payload: Partial<{
+      display_name: string;
+      email: string;
+      password: string;
+      role: "admin" | "user";
+      is_active: boolean;
+      max_cpu_cores: number;
+      max_ram_gb: number;
+      max_storage_gb: number;
+      allow_gpu: boolean;
+    }>
+  ) =>
+    request<UserSummary>(`/api/users/${userId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteUser: (userId: number) =>
+    request<void>(`/api/users/${userId}`, { method: "DELETE" }),
+
+  listImages: () => request<ImageTemplate[]>("/api/images"),
+  createImage: (payload: {
+    name: string;
+    docker_image: string;
+    description: string;
+    has_ssh: boolean;
+    has_jupyter: boolean;
+    has_codeserver: boolean;
+  }) =>
+    request<ImageTemplate>("/api/images", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  pullImage: (imageId: number) =>
+    request<ImageTemplate>(`/api/images/${imageId}/pull`, { method: "POST" }),
+  deleteImage: (imageId: number) =>
+    request<void>(`/api/images/${imageId}`, { method: "DELETE" }),
+
+  listContainers: (allUsers = false) =>
+    request<ContainerItem[]>(`/api/containers?all_users=${allUsers}`),
+  getContainer: (id: number) => request<ContainerItem>(`/api/containers/${id}`),
+  createContainer: (payload: {
+    name: string;
+    user_id: number;
+    image_id: number;
+    cpu_limit: number;
+    ram_limit_gb: number;
+    shm_size_gb: number;
+    storage_quota_gb: number;
+    gpu_mode: GpuMode;
+    mount_datasets: boolean;
+    notes: string;
+  }) =>
+    request<ContainerItem>("/api/containers", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  startContainer: (id: number) =>
+    request<ContainerItem>(`/api/containers/${id}/start`, { method: "POST" }),
+  stopContainer: (id: number) =>
+    request<ContainerItem>(`/api/containers/${id}/stop`, { method: "POST" }),
+  restartContainer: (id: number) =>
+    request<ContainerItem>(`/api/containers/${id}/restart`, { method: "POST" }),
+  getContainerLogs: (id: number) =>
+    request<{ container_name: string; logs: string }>(`/api/containers/${id}/logs`),
+  deleteContainer: (id: number) =>
+    request<void>(`/api/containers/${id}`, { method: "DELETE" }),
+
+  listAuditLogs: (limit = 100) =>
+    request<AuditLogItem[]>(`/api/audit?limit=${limit}`),
+};
+
+export function createMonitorWebSocket(
+  token: string,
+  onData: (status: WorkstationStatus) => void,
+  onError?: () => void
+): WebSocket {
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const ws = new WebSocket(`${protocol}//${window.location.host}/api/monitor/ws?token=${encodeURIComponent(token)}`);
+  ws.onmessage = (ev) => {
+    try {
+      onData(JSON.parse(ev.data) as WorkstationStatus);
+    } catch {
+      // ignore malformed message
+    }
+  };
+  ws.onerror = () => {
+    onError?.();
+  };
+  return ws;
+}
