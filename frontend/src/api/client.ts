@@ -108,7 +108,7 @@ export const api = {
 
   listImages: () => request<ImageTemplate[]>("/api/images"),
   getImageHostSummary: () => request<ImageHostSummary>("/api/images/host-summary"),
-  syncImages: (includeInfra = false) =>
+  syncImages: (includeInfra = true) =>
     request<ImageSyncResult>(`/api/images/sync?include_infra=${includeInfra}`, {
       method: "POST",
     }),

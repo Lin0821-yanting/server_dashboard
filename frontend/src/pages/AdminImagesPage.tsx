@@ -1,17 +1,25 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
+  ChevronLeft,
+  ChevronRight,
   Download,
   FolderSync,
   HardDrive,
+  LayoutGrid,
+  List,
   Loader2,
   Plus,
   RefreshCw,
+  Search,
   Trash2,
   X,
 } from "lucide-react";
 import { api } from "../api/client";
 import type { ImageHostSummary, ImageTemplate } from "../types";
+
+type CategoryTab = "dev" | "in_use" | "pending" | "infra" | "all";
+type ViewMode = "grid" | "list";
 
 export function AdminImagesPage() {
   const [images, setImages] = useState<ImageTemplate[]>([]);
@@ -20,13 +28,22 @@ export function AdminImagesPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [includeInfra, setIncludeInfra] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
 
+  // Catalog view, filter, search & pagination
+  const [category, setCategory] = useState<CategoryTab>("dev");
+  const [viewMode, setViewMode] = useState<ViewMode>("grid");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [pageSize, setPageSize] = useState<number>(6);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+
+  // Delete modal
   const [deleteTarget, setDeleteTarget] = useState<ImageTemplate | null>(null);
   const [removeFromHost, setRemoveFromHost] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  // Create form
   const [name, setName] = useState("");
   const [dockerImage, setDockerImage] = useState("");
   const [description, setDescription] = useState("");
@@ -63,19 +80,54 @@ export function AdminImagesPage() {
     return () => window.clearInterval(timer);
   }, [hasPulling, load]);
 
+  const counts = useMemo(() => {
+    return {
+      dev: images.filter((i) => !i.is_infra).length,
+      in_use: images.filter((i) => i.used_by_containers.length > 0).length,
+      pending: images.filter((i) => !i.is_pulled).length,
+      infra: images.filter((i) => i.is_infra).length,
+      all: images.length,
+    };
+  }, [images]);
+
+  const filteredImages = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return images.filter((img) => {
+      if (category === "dev" && img.is_infra) return false;
+      if (category === "in_use" && img.used_by_containers.length === 0) return false;
+      if (category === "pending" && img.is_pulled) return false;
+      if (category === "infra" && !img.is_infra) return false;
+
+      if (!q) return true;
+      return (
+        img.name.toLowerCase().includes(q) ||
+        img.docker_image.toLowerCase().includes(q) ||
+        img.used_by_containers.some((c) => c.toLowerCase().includes(q))
+      );
+    });
+  }, [images, category, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredImages.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const pagedImages = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredImages.slice(start, start + pageSize);
+  }, [filteredImages, safePage, pageSize]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [category, searchQuery, pageSize]);
+
   const handleSync = async () => {
     setError(null);
     setNotice(null);
     setSyncing(true);
     try {
-      const res = await api.syncImages(includeInfra);
+      const res = await api.syncImages(true);
       setImages(res.images);
       const summary = await api.getImageHostSummary();
       setHostSummary(summary);
-      setNotice(
-        `同步完成：新增 ${res.added} 個、更新 ${res.updated} 個映像檔` +
-          (res.skipped_infra > 0 ? `（已略過 ${res.skipped_infra} 個基礎服務映像檔）` : "")
-      );
+      setNotice(`已完成伺服器映像檔同步：新增 ${res.added} 個、更新 ${res.updated} 個映像檔。`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "同步工作站映像檔失敗");
     } finally {
@@ -121,9 +173,15 @@ export function AdminImagesPage() {
     }
   };
 
+  const openDeleteModal = (img: ImageTemplate) => {
+    setDeleteError(null);
+    setRemoveFromHost(false);
+    setDeleteTarget(img);
+  };
+
   const confirmDelete = async () => {
     if (!deleteTarget) return;
-    setError(null);
+    setDeleteError(null);
     setNotice(null);
     setDeleting(true);
     try {
@@ -131,20 +189,55 @@ export function AdminImagesPage() {
       setNotice(
         removeFromHost
           ? `已移除模板「${deleteTarget.name}」並從伺服器刪除映像檔。`
-          : `已從平台移除模板「${deleteTarget.name}」（伺服器本機映像檔仍保留）。`
+          : `已從平台移除模板「${deleteTarget.name}」（伺服器硬碟檔案仍保留）。`
       );
       setDeleteTarget(null);
       setRemoveFromHost(false);
       await load(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "刪除映像檔失敗");
+      setDeleteError(err instanceof Error ? err.message : "刪除映像檔失敗");
     } finally {
       setDeleting(false);
     }
   };
 
+  const renderStatusBadge = (img: ImageTemplate) => {
+    const isPulling = img.pull_status === "pulling";
+    const isError = img.pull_status === "error";
+    const isReady = img.is_pulled && !isPulling;
+
+    if (isPulling) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs border bg-indigo-500/15 text-indigo-300 border-indigo-500/30">
+          <Loader2 className="w-3 h-3 animate-spin" />
+          拉取中
+        </span>
+      );
+    }
+    if (isReady) {
+      return (
+        <span className="px-2.5 py-0.5 rounded-full text-xs border bg-emerald-500/15 text-emerald-300 border-emerald-500/30">
+          已就緒
+        </span>
+      );
+    }
+    if (isError) {
+      return (
+        <span className="px-2.5 py-0.5 rounded-full text-xs border bg-rose-500/15 text-rose-300 border-rose-500/30">
+          拉取失敗
+        </span>
+      );
+    }
+    return (
+      <span className="px-2.5 py-0.5 rounded-full text-xs border bg-amber-500/15 text-amber-300 border-amber-500/30">
+        待拉取
+      </span>
+    );
+  };
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold text-slate-100 flex items-center gap-2.5">
@@ -152,7 +245,7 @@ export function AdminImagesPage() {
             映像檔模板管理
           </h2>
           <p className="text-sm text-slate-400 mt-1">
-            管理實驗室標準化 Docker 開發環境模板，或同步匯入工作站現有映像檔
+            管理實驗室開發映像檔，支援同步伺服器現有環境並查看容器使用狀態
           </p>
         </div>
 
@@ -163,7 +256,7 @@ export function AdminImagesPage() {
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-slate-200 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
-            {refreshing ? "更新中..." : "重新整理狀態"}
+            {refreshing ? "更新中..." : "重新整理"}
           </button>
           <button
             onClick={() => setShowAdd((v) => !v)}
@@ -175,43 +268,43 @@ export function AdminImagesPage() {
         </div>
       </div>
 
-      {/* Host Docker Image Sync Summary */}
+      {/* Simplified 3-metric Summary + One-click Sync */}
       {hostSummary && (
         <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1 text-sm">
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-              <span className="text-slate-300">
-                工作站 Docker 現有映像檔：
-                <strong className="text-sky-300 ml-1">{hostSummary.host_image_count} 個</strong>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 flex-1 min-w-[260px]">
+            <div className="rounded-lg bg-slate-950/60 border border-slate-800/80 px-3.5 py-2.5">
+              <div className="text-xs text-slate-400">伺服器本機映像檔</div>
+              <div className="text-lg font-bold text-sky-300 mt-0.5">
+                {hostSummary.host_image_count} 個
                 {hostSummary.host_total_size_gb > 0 && (
-                  <span className="text-xs text-slate-400 ml-1">
-                    （總大小約 {hostSummary.host_total_size_gb} GB）
+                  <span className="text-xs font-normal text-slate-400 ml-1.5">
+                    ({hostSummary.host_total_size_gb} GB)
                   </span>
                 )}
-              </span>
-              <span className="text-slate-300">
-                平台已納管模板：
-                <strong className="text-emerald-300 ml-1">{hostSummary.managed_count} 個</strong>
-                <span className="text-xs text-slate-400 ml-1">
-                  （已就緒 {hostSummary.ready_count} 個）
-                </span>
-              </span>
+              </div>
             </div>
-            <label className="inline-flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={includeInfra}
-                onChange={(e) => setIncludeInfra(e.target.checked)}
-              />
-              同步時包含系統基礎服務映像檔（Harbor / 本平台映像檔）
-            </label>
+
+            <div className="rounded-lg bg-slate-950/60 border border-slate-800/80 px-3.5 py-2.5">
+              <div className="text-xs text-slate-400">UI 已就緒 / 納管數量</div>
+              <div className="text-lg font-bold text-emerald-300 mt-0.5">
+                {hostSummary.ready_count} / {hostSummary.managed_count} 個
+              </div>
+            </div>
+
+            <div className="rounded-lg bg-slate-950/60 border border-slate-800/80 px-3.5 py-2.5">
+              <div className="text-xs text-slate-400">容器正在使用中</div>
+              <div className="text-lg font-bold text-amber-300 mt-0.5">
+                {hostSummary.in_use_count} 個
+              </div>
+            </div>
           </div>
 
           <button
             type="button"
             disabled={syncing}
             onClick={() => void handleSync()}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium bg-sky-600/20 text-sky-300 border border-sky-500/30 hover:bg-sky-600/30 disabled:opacity-50 cursor-pointer"
+            title="掃描伺服器現有 Docker Image 並更新至下方清單"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-medium bg-sky-600/20 text-sky-300 border border-sky-500/30 hover:bg-sky-600/30 disabled:opacity-50 cursor-pointer shrink-0"
           >
             {syncing ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -235,6 +328,7 @@ export function AdminImagesPage() {
         </div>
       )}
 
+      {/* Add template form */}
       {showAdd && (
         <form
           onSubmit={handleAdd}
@@ -316,124 +410,314 @@ export function AdminImagesPage() {
         </form>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {images.map((img) => {
-          const isPulling = img.pull_status === "pulling";
-          const isError = img.pull_status === "error";
-          const isReady = img.is_pulled && !isPulling;
+      {/* E-commerce Catalog Toolbar: Category Tabs, Search, PageSize, View Switcher */}
+      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: "dev", label: "開發環境", count: counts.dev },
+                { id: "in_use", label: "使用中", count: counts.in_use },
+                { id: "pending", label: "待拉取", count: counts.pending },
+                { id: "infra", label: "系統服務", count: counts.infra },
+                { id: "all", label: "全部", count: counts.all },
+              ] as { id: CategoryTab; label: string; count: number }[]
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setCategory(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  category === tab.id
+                    ? "bg-indigo-600 text-white"
+                    : "bg-slate-800/80 text-slate-300 hover:bg-slate-700"
+                }`}
+              >
+                {tab.label} ({tab.count})
+              </button>
+            ))}
+          </div>
 
-          return (
-            <div
-              key={img.id}
-              className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 flex flex-col justify-between gap-4"
-            >
-              <div className="space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <h3 className="font-semibold text-slate-100 break-all">{img.name}</h3>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {img.size_gb != null && (
-                      <span className="px-2 py-0.5 rounded-full text-[11px] bg-slate-800 text-slate-300 border border-slate-700">
-                        {img.size_gb} GB
-                      </span>
-                    )}
-                    {isPulling ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs border bg-indigo-500/15 text-indigo-300 border-indigo-500/30">
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                        拉取中
-                      </span>
-                    ) : isReady ? (
-                      <span className="px-2.5 py-0.5 rounded-full text-xs border bg-emerald-500/15 text-emerald-300 border-emerald-500/30">
-                        已就緒
-                      </span>
-                    ) : isError ? (
-                      <span className="px-2.5 py-0.5 rounded-full text-xs border bg-rose-500/15 text-rose-300 border-rose-500/30">
-                        拉取失敗
-                      </span>
-                    ) : (
-                      <span className="px-2.5 py-0.5 rounded-full text-xs border bg-amber-500/15 text-amber-300 border-amber-500/30">
-                        待拉取
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="text-xs font-mono text-indigo-300 break-all">
-                  {img.docker_image}
-                </div>
-                <p className="text-xs text-slate-400">{img.description || "無說明"}</p>
-
-                {isPulling && (
-                  <div className="pt-2 space-y-1.5">
-                    <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
-                      <div
-                        className="h-full bg-indigo-500 transition-all duration-300"
-                        style={{
-                          width: `${Math.max(
-                            5,
-                            Math.min(100, Number(img.pull_percent ?? 8) || 8)
-                          )}%`,
-                        }}
-                      />
-                    </div>
-                    <div className="text-xs text-indigo-300 font-mono">
-                      {img.pull_progress || "正在背景下載中..."}
-                    </div>
-                  </div>
-                )}
-
-                {isError && img.pull_error && (
-                  <div className="mt-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300 flex items-start gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span className="break-all">{img.pull_error}</span>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center justify-between pt-2 border-t border-slate-800/80">
-                <div className="flex gap-1.5 text-[11px] text-slate-400">
-                  {img.has_ssh && <span className="px-2 py-0.5 rounded bg-slate-800">SSH</span>}
-                  {img.has_jupyter && (
-                    <span className="px-2 py-0.5 rounded bg-slate-800">Jupyter</span>
-                  )}
-                  {img.has_codeserver && (
-                    <span className="px-2 py-0.5 rounded bg-slate-800">code-server</span>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {!isReady && (
-                    <button
-                      disabled={isPulling}
-                      onClick={() => void handlePull(img.id)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/40 disabled:opacity-50 cursor-pointer"
-                    >
-                      {isPulling ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Download className="w-3.5 h-3.5" />
-                      )}
-                      {isPulling ? "下載中" : isError ? "重試 Pull" : "Pull"}
-                    </button>
-                  )}
-                  <button
-                    disabled={isPulling}
-                    onClick={() => {
-                      setRemoveFromHost(false);
-                      setDeleteTarget(img);
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs text-rose-300 hover:bg-rose-500/20 disabled:opacity-40 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    刪除
-                  </button>
-                </div>
-              </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="搜尋名稱、Tag 或容器..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="rounded-lg bg-slate-950 border border-slate-700 pl-8 pr-3 py-1.5 text-xs text-slate-100 w-52 focus:outline-none focus:border-indigo-500"
+              />
             </div>
-          );
-        })}
+
+            <select
+              value={pageSize}
+              onChange={(e) => setPageSize(Number(e.target.value))}
+              className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-200"
+              aria-label="每頁顯示筆數"
+            >
+              <option value={6}>每頁 6 筆</option>
+              <option value={12}>每頁 12 筆</option>
+              <option value={24}>每頁 24 筆</option>
+            </select>
+
+            <div className="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode("grid")}
+                title="卡片檢視"
+                className={`p-1.5 rounded-md cursor-pointer ${
+                  viewMode === "grid"
+                    ? "bg-indigo-600 text-white"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("list")}
+                title="清單檢視"
+                className={`p-1.5 rounded-md cursor-pointer ${
+                  viewMode === "list"
+                    ? "bg-indigo-600 text-white"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
 
-      {/* Delete confirmation modal */}
+      {/* Product Catalog Content: Grid or List */}
+      {pagedImages.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-800 bg-slate-900/40 p-10 text-center text-sm text-slate-400">
+          目前分類與搜尋條件下沒有符合的映像檔（可切換至「全部」或點擊「同步伺服器映像檔」）。
+        </div>
+      ) : viewMode === "grid" ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {pagedImages.map((img) => {
+            const isPulling = img.pull_status === "pulling";
+            const isError = img.pull_status === "error";
+            const isReady = img.is_pulled && !isPulling;
+
+            return (
+              <div
+                key={img.id}
+                className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 flex flex-col justify-between gap-4 hover:border-slate-700 transition-colors"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="font-semibold text-slate-100 break-all">{img.name}</h3>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {img.size_gb != null && (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] bg-slate-800 text-slate-300 border border-slate-700">
+                          {img.size_gb} GB
+                        </span>
+                      )}
+                      {renderStatusBadge(img)}
+                    </div>
+                  </div>
+
+                  <div className="text-xs font-mono text-indigo-300 break-all">
+                    {img.docker_image}
+                  </div>
+                  <p className="text-xs text-slate-400">{img.description || "無說明"}</p>
+
+                  {img.used_by_containers.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                        使用中：{img.used_by_containers.join(", ")}
+                      </span>
+                    </div>
+                  )}
+
+                  {isPulling && (
+                    <div className="pt-2 space-y-1.5">
+                      <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full bg-indigo-500 transition-all duration-300"
+                          style={{
+                            width: `${Math.max(
+                              5,
+                              Math.min(100, Number(img.pull_percent ?? 8) || 8)
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                      <div className="text-xs text-indigo-300 font-mono">
+                        {img.pull_progress || "正在背景下載中..."}
+                      </div>
+                    </div>
+                  )}
+
+                  {isError && img.pull_error && (
+                    <div className="mt-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300 flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span className="break-all">{img.pull_error}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-slate-800/80">
+                  <div className="flex gap-1.5 text-[11px] text-slate-400">
+                    {img.has_ssh && <span className="px-2 py-0.5 rounded bg-slate-800">SSH</span>}
+                    {img.has_jupyter && (
+                      <span className="px-2 py-0.5 rounded bg-slate-800">Jupyter</span>
+                    )}
+                    {img.has_codeserver && (
+                      <span className="px-2 py-0.5 rounded bg-slate-800">code-server</span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {!isReady && (
+                      <button
+                        disabled={isPulling}
+                        onClick={() => void handlePull(img.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/40 disabled:opacity-50 cursor-pointer"
+                      >
+                        {isPulling ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" />
+                        )}
+                        {isPulling ? "下載中" : isError ? "重試 Pull" : "Pull"}
+                      </button>
+                    )}
+                    <button
+                      disabled={isPulling}
+                      onClick={() => openDeleteModal(img)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs text-rose-300 hover:bg-rose-500/20 disabled:opacity-40 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      刪除
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="rounded-xl border border-slate-800 bg-slate-900/70 overflow-x-auto">
+          <table className="w-full text-sm text-left">
+            <thead className="text-xs uppercase text-slate-400 border-b border-slate-800 bg-slate-950/50">
+              <tr>
+                <th className="px-4 py-3">模板名稱 / Tag</th>
+                <th className="px-4 py-3">大小</th>
+                <th className="px-4 py-3">狀態</th>
+                <th className="px-4 py-3">使用中容器</th>
+                <th className="px-4 py-3 text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/80">
+              {pagedImages.map((img) => {
+                const isPulling = img.pull_status === "pulling";
+                const isError = img.pull_status === "error";
+                const isReady = img.is_pulled && !isPulling;
+                return (
+                  <tr key={img.id} className="hover:bg-slate-800/30">
+                    <td className="px-4 py-3">
+                      <div className="font-medium text-slate-100">{img.name}</div>
+                      <div className="text-xs font-mono text-indigo-300 break-all">
+                        {img.docker_image}
+                      </div>
+                      {isPulling && (
+                        <div className="text-[11px] text-indigo-300 mt-1">
+                          {img.pull_progress}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-300 whitespace-nowrap">
+                      {img.size_gb != null ? `${img.size_gb} GB` : "—"}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">{renderStatusBadge(img)}</td>
+                    <td className="px-4 py-3 text-xs">
+                      {img.used_by_containers.length > 0 ? (
+                        <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                          {img.used_by_containers.join(", ")}
+                        </span>
+                      ) : (
+                        <span className="text-slate-500">未使用</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
+                      {!isReady && (
+                        <button
+                          disabled={isPulling}
+                          onClick={() => void handlePull(img.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/40 disabled:opacity-50 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          {isError ? "重試" : "Pull"}
+                        </button>
+                      )}
+                      <button
+                        disabled={isPulling}
+                        onClick={() => openDeleteModal(img)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs text-rose-300 hover:bg-rose-500/20 disabled:opacity-40 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        刪除
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Pagination Bar */}
+      {filteredImages.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400 pt-1">
+          <span>
+            顯示第 {(safePage - 1) * pageSize + 1}–
+            {Math.min(safePage * pageSize, filteredImages.length)} 筆，共{" "}
+            {filteredImages.length} 筆
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={safePage <= 1}
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              上一頁
+            </button>
+            {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setCurrentPage(p)}
+                className={`px-2.5 py-1.5 rounded-lg font-medium cursor-pointer ${
+                  p === safePage
+                    ? "bg-indigo-600 text-white"
+                    : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                }`}
+              >
+                {p}
+              </button>
+            ))}
+            <button
+              type="button"
+              disabled={safePage >= totalPages}
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 cursor-pointer"
+            >
+              下一頁
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Delete confirmation modal (with inline error feedback!) */}
       {deleteTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 space-y-4 shadow-2xl">
@@ -447,12 +731,26 @@ export function AdminImagesPage() {
               </button>
             </div>
 
+            {deleteError && (
+              <div className="rounded-lg border border-rose-500/40 bg-rose-500/15 p-3 text-xs text-rose-200 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+                <span className="break-all">{deleteError}</span>
+              </div>
+            )}
+
             <div className="text-sm text-slate-300 space-y-1">
               <div>模板：{deleteTarget.name}</div>
               <div className="text-xs font-mono text-indigo-300 break-all">
                 {deleteTarget.docker_image}
               </div>
             </div>
+
+            {deleteTarget.used_by_containers.length > 0 && (
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                注意：目前仍有容器（<strong>{deleteTarget.used_by_containers.join(", ")}</strong>
+                ）使用此映像檔。即使該容器已停止，仍須先移除該容器才能從伺服器刪除實體映像檔。
+              </div>
+            )}
 
             <label className="flex items-start gap-2.5 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200 cursor-pointer">
               <input
@@ -464,7 +762,7 @@ export function AdminImagesPage() {
               <span>
                 <strong>同時從工作站伺服器刪除實體映像檔（docker rmi）</strong>
                 <br />
-                若工作站上有任何運行或停止中的容器仍在使用該映像檔，Docker 會保護並拒絕刪除。
+                不勾選則只移除平台列表項目，保留工作站硬碟檔案。
               </span>
             </label>
 
@@ -483,7 +781,7 @@ export function AdminImagesPage() {
                 onClick={() => void confirmDelete()}
                 className="px-4 py-2 rounded-lg text-sm font-medium bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white cursor-pointer"
               >
-                {deleting ? "刪除中..." : "確認刪除"}
+                {deleting ? "處理中..." : "確認刪除"}
               </button>
             </div>
           </div>

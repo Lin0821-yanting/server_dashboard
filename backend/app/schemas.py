@@ -82,6 +82,8 @@ class ImageTemplateOut(BaseModel):
     has_codeserver: bool
     is_pulled: bool
     size_gb: float | None = None
+    is_infra: bool = False
+    used_by_containers: list[str] = []
     pull_status: Literal["ready", "idle", "pulling", "error"] = "idle"
     pull_progress: str = ""
     pull_percent: float | None = None
@@ -97,6 +99,7 @@ class ImageHostSummaryOut(BaseModel):
     host_total_size_gb: float
     managed_count: int
     ready_count: int
+    in_use_count: int = 0
 
 
 class ImageSyncOut(BaseModel):

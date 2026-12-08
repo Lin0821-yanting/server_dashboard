@@ -40,8 +40,16 @@ def _derive_template_name(docker_image: str, existing_names: set[str]) -> str:
     return f"{candidate[:110]} ({idx})"
 
 
-def _to_image_out(img: ImageTemplate) -> ImageTemplateOut:
+def _to_image_out(
+    img: ImageTemplate,
+    host_usage_map: dict[str, list[str]] | None = None,
+) -> ImageTemplateOut:
     state = container_manager.get_image_pull_state(img.docker_image, img.is_pulled)
+    used_names: list[str] = [c.name for c in img.containers]
+    if host_usage_map:
+        for cname in host_usage_map.get(img.docker_image, []):
+            if cname not in used_names:
+                used_names.append(cname)
     return ImageTemplateOut(
         id=img.id,
         name=img.name,
@@ -52,6 +60,8 @@ def _to_image_out(img: ImageTemplate) -> ImageTemplateOut:
         has_codeserver=img.has_codeserver,
         is_pulled=img.is_pulled,
         size_gb=img.size_gb,
+        is_infra=_is_infra_image(img.docker_image),
+        used_by_containers=sorted(used_names),
         pull_status=state["pull_status"],
         pull_progress=state["pull_progress"],
         pull_percent=state["pull_percent"],
@@ -78,7 +88,8 @@ def list_images(
                 changed = True
         if changed:
             db.commit()
-    return [_to_image_out(img) for img in items]
+    usage_map = container_manager.get_host_image_usage_map()
+    return [_to_image_out(img, usage_map) for img in items]
 
 
 @router.get("/host-summary", response_model=ImageHostSummaryOut)
@@ -88,6 +99,10 @@ def get_host_image_summary(
 ):
     items = db.query(ImageTemplate).all()
     ready_count = sum(1 for i in items if i.is_pulled)
+    usage_map = container_manager.get_host_image_usage_map()
+    in_use_count = sum(
+        1 for i in items if i.containers or usage_map.get(i.docker_image)
+    )
     host_count, host_total_size_gb = container_manager.get_host_image_stats(
         fallback_count=ready_count
     )
@@ -98,12 +113,13 @@ def get_host_image_summary(
         host_total_size_gb=host_total_size_gb,
         managed_count=len(items),
         ready_count=ready_count,
+        in_use_count=in_use_count,
     )
 
 
 @router.post("/sync", response_model=ImageSyncOut)
 def sync_host_images(
-    include_infra: bool = Query(default=False),
+    include_infra: bool = Query(default=True),
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -160,12 +176,13 @@ def sync_host_images(
         "host_docker",
         f"added={added}, updated={updated}, skipped_infra={skipped_infra}",
     )
+    usage_map = container_manager.get_host_image_usage_map()
     return ImageSyncOut(
         added=added,
         updated=updated,
         skipped_infra=skipped_infra,
         host_image_count=host_count,
-        images=[_to_image_out(img) for img in all_items],
+        images=[_to_image_out(img, usage_map) for img in all_items],
     )
 
 
