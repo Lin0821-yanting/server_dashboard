@@ -11,6 +11,7 @@ export interface UserSummary {
   max_cpu_cores: number;
   max_ram_gb: number;
   max_storage_gb: number;
+  storage_used_gb: number;
   allow_gpu: boolean;
   created_at: string;
 }
@@ -63,6 +64,7 @@ export interface ContainerItem {
   ram_limit_gb: number;
   shm_size_gb: number;
   storage_quota_gb: number;
+  storage_used_gb: number;
   gpu_mode: GpuMode;
   mount_datasets: boolean;
   ssh_port: number | null;
@@ -143,11 +145,30 @@ export interface WorkstationStatus {
   cpu: CpuStatus;
   memory: MemoryStatus;
   disk: DiskStatus;
+  workspace_disk: DiskStatus;
   gpus: GpuStatus[];
   running_containers_count: number;
   total_containers_count: number;
   active_containers: ActiveContainerBrief[];
   timestamp: string;
+}
+
+export interface UserStorageItem {
+  user_id: number;
+  username: string;
+  display_name: string;
+  used_gb: number;
+  quota_gb: number;
+  usage_percent: number;
+  is_over_quota: boolean;
+  containers_count: number;
+  workspace_path: string;
+}
+
+export interface StorageSummaryOut {
+  workspace_disk: DiskStatus;
+  me: UserStorageItem;
+  users: UserStorageItem[];
 }
 
 export interface AuditLogItem {

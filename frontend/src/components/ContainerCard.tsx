@@ -131,9 +131,12 @@ export function ContainerCard({
           <div className="font-semibold text-slate-200 mt-0.5">{container.shm_size_gb} GB</div>
         </div>
         <div className="rounded-lg bg-slate-950/60 border border-slate-800/80 px-3 py-2">
-          <div className="text-slate-500">儲存配額</div>
+          <div className="text-slate-500">磁碟用量 / 配額</div>
           <div className="font-semibold text-slate-200 mt-0.5">
-            {container.storage_quota_gb} GB {container.mount_datasets ? "+ 資料集(RO)" : ""}
+            <span className={container.storage_used_gb > container.storage_quota_gb ? "text-rose-400" : ""}>
+              {container.storage_used_gb}
+            </span>{" "}
+            / {container.storage_quota_gb} GB {container.mount_datasets ? "+ 資料集(RO)" : ""}
           </div>
         </div>
       </div>

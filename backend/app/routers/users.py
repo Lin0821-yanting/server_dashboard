@@ -6,8 +6,15 @@ from ..database import get_db
 from ..models import User
 from ..schemas import UserCreate, UserSummary, UserUpdate
 from ..services.audit import record_audit
+from ..services.storage import storage_service
 
 router = APIRouter(prefix="/api/users", tags=["Users (Admin)"])
+
+
+def _to_user_summary(user: User) -> UserSummary:
+    summary = UserSummary.model_validate(user)
+    summary.storage_used_gb = storage_service.get_user_storage_gb(user.username)
+    return summary
 
 
 @router.get("", response_model=list[UserSummary])
@@ -15,7 +22,8 @@ def list_users(
     _: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    return db.query(User).order_by(User.id.asc()).all()
+    users = db.query(User).order_by(User.id.asc()).all()
+    return [_to_user_summary(u) for u in users]
 
 
 @router.post("", response_model=UserSummary, status_code=status.HTTP_201_CREATED)
@@ -49,7 +57,7 @@ def create_user(
         user.username,
         f"role={user.role}, cpu={user.max_cpu_cores}, ram={user.max_ram_gb}GB, gpu={user.allow_gpu}",
     )
-    return user
+    return _to_user_summary(user)
 
 
 @router.patch("/{user_id}", response_model=UserSummary)
@@ -78,7 +86,7 @@ def update_user(
     db.commit()
     db.refresh(user)
     record_audit(db, admin, "UPDATE_USER", user.username, f"updated fields={list(updates.keys())}")
-    return user
+    return _to_user_summary(user)
 
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)

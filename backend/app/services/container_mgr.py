@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..models import ContainerInstance, ImageTemplate, User
 from ..schemas import ContainerConnectionInfo, ContainerCreate, ContainerOut
+from .storage import storage_service
 
 
 class ContainerManager:
@@ -570,6 +571,9 @@ class ContainerManager:
             ram_limit_gb=instance.ram_limit_gb,
             shm_size_gb=instance.shm_size_gb,
             storage_quota_gb=instance.storage_quota_gb,
+            storage_used_gb=storage_service.get_container_storage_gb(
+                instance.owner.username, instance.name
+            ),
             gpu_mode=instance.gpu_mode,  # type: ignore[arg-type]
             mount_datasets=instance.mount_datasets,
             ssh_port=instance.ssh_port,

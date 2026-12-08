@@ -154,14 +154,25 @@ export function ResourceCharts({ status, cpuHistory, gpuHistory }: ResourceChart
             />
           </div>
         </div>
-        <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400">
-          <span className="flex items-center gap-1.5">
-            <HardDrive className="w-3.5 h-3.5" />
-            磁碟空間
-          </span>
-          <span>
-            {status.disk.used_gb} / {status.disk.total_gb} GB ({status.disk.usage_percent}%)
-          </span>
+        <div className="mt-4 pt-3 border-t border-slate-800/80 space-y-1.5 text-xs text-slate-400">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5">
+              <HardDrive className="w-3.5 h-3.5" />
+              系統/Docker (/)
+            </span>
+            <span>
+              {status.disk.used_gb} / {status.disk.total_gb} GB ({status.disk.usage_percent}%)
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate" title={status.workspace_disk.mount_point}>
+              工作區資料碟
+            </span>
+            <span className="text-sky-300 shrink-0">
+              剩 {status.workspace_disk.free_gb.toLocaleString()} /{" "}
+              {status.workspace_disk.total_gb.toLocaleString()} GB
+            </span>
+          </div>
         </div>
       </div>
     </div>

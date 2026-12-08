@@ -3,30 +3,39 @@ import { Cpu, Plus, RefreshCw, X } from "lucide-react";
 import { api } from "../api/client";
 import { ContainerCard } from "../components/ContainerCard";
 import { CreateContainerModal } from "../components/CreateContainerModal";
-import type { ContainerItem, ImageTemplate, UserSummary } from "../types";
+import { WorkspaceDiskBanner } from "../components/WorkspaceDiskBanner";
+import type {
+  ContainerItem,
+  ImageTemplate,
+  StorageSummaryOut,
+  UserSummary,
+} from "../types";
 
 export function AdminContainersPage() {
   const [containers, setContainers] = useState<ContainerItem[]>([]);
   const [users, setUsers] = useState<UserSummary[]>([]);
   const [images, setImages] = useState<ImageTemplate[]>([]);
+  const [storage, setStorage] = useState<StorageSummaryOut | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [logsModal, setLogsModal] = useState<{ name: string; logs: string } | null>(null);
 
-  const loadAll = async () => {
+  const loadAll = async (refreshStorage = false) => {
     setLoading(true);
     setError(null);
     try {
-      const [cList, uList, iList] = await Promise.all([
+      const [cList, uList, iList, sSummary] = await Promise.all([
         api.listContainers(true),
         api.listUsers(),
         api.listImages(),
+        api.getStorageSummary(refreshStorage),
       ]);
       setContainers(cList);
       setUsers(uList);
       setImages(iList);
+      setStorage(sSummary);
     } catch (err) {
       setError(err instanceof Error ? err.message : "無法載入容器管理資料");
     } finally {
@@ -81,7 +90,7 @@ export function AdminContainersPage() {
 
         <div className="flex items-center gap-2">
           <button
-            onClick={() => void loadAll()}
+            onClick={() => void loadAll(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -96,6 +105,8 @@ export function AdminContainersPage() {
           </button>
         </div>
       </div>
+
+      {storage && <WorkspaceDiskBanner disk={storage.workspace_disk} />}
 
       {error && (
         <div className="rounded-xl border border-rose-500/30 bg-rose-500/15 px-4 py-3 text-sm text-rose-300">

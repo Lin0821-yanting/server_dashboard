@@ -24,6 +24,7 @@ class UserSummary(BaseModel):
     max_cpu_cores: float
     max_ram_gb: int
     max_storage_gb: int
+    storage_used_gb: float = 0.0
     allow_gpu: bool
     created_at: datetime
 
@@ -129,6 +130,7 @@ class ContainerOut(BaseModel):
     ram_limit_gb: int
     shm_size_gb: int
     storage_quota_gb: int
+    storage_used_gb: float = 0.0
     gpu_mode: Literal["none", "shared", "exclusive"]
     mount_datasets: bool
     ssh_port: int | None
@@ -210,11 +212,31 @@ class WorkstationStatus(BaseModel):
     cpu: CpuStatus
     memory: MemoryStatus
     disk: DiskStatus
+    workspace_disk: DiskStatus
     gpus: list[GpuStatus]
     running_containers_count: int
     total_containers_count: int
     active_containers: list[ActiveContainerBrief]
     timestamp: datetime
+
+
+# --- Storage ---
+class UserStorageItem(BaseModel):
+    user_id: int
+    username: str
+    display_name: str
+    used_gb: float
+    quota_gb: int
+    usage_percent: float
+    is_over_quota: bool
+    containers_count: int
+    workspace_path: str
+
+
+class StorageSummaryOut(BaseModel):
+    workspace_disk: DiskStatus
+    me: UserStorageItem
+    users: list[UserStorageItem]
 
 
 # --- Audit ---

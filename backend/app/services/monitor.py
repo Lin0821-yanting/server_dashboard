@@ -16,6 +16,7 @@ from ..schemas import (
     WorkstationStatus,
 )
 from .container_mgr import container_manager
+from .storage import storage_service
 
 _START_TIME = time.time()
 
@@ -270,6 +271,7 @@ class ResourceMonitor:
                 free_gb=round(disk.free / (1024**3), 1),
                 usage_percent=round(disk.percent, 1),
             ),
+            workspace_disk=storage_service.get_workspace_disk_status(),
             gpus=gpus,
             running_containers_count=len(running_containers),
             total_containers_count=total_containers,
