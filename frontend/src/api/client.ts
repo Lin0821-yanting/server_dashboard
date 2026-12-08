@@ -1,5 +1,6 @@
 import type {
   AuditLogItem,
+  AuditLogPage,
   ContainerItem,
   GpuMode,
   ImageHostSummary,
@@ -163,6 +164,21 @@ export const api = {
 
   listAuditLogs: (limit = 100) =>
     request<AuditLogItem[]>(`/api/audit?limit=${limit}`),
+  listAuditLogsPaged: (params: {
+    page?: number;
+    pageSize?: number;
+    user?: string;
+    action?: string;
+    q?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    qs.set("page", String(params.page ?? 1));
+    qs.set("page_size", String(params.pageSize ?? 20));
+    if (params.user) qs.set("user", params.user);
+    if (params.action) qs.set("action", params.action);
+    if (params.q) qs.set("q", params.q);
+    return request<AuditLogPage>(`/api/audit/paged?${qs.toString()}`);
+  },
 };
 
 export function createMonitorWebSocket(

@@ -200,3 +200,13 @@ export interface AuditLogItem {
   detail: string;
   created_at: string;
 }
+
+export interface AuditLogPage {
+  items: AuditLogItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  users: string[];
+  actions: string[];
+}

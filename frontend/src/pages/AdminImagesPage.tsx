@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
-  ChevronLeft,
-  ChevronRight,
   Download,
   FolderSync,
   HardDrive,
@@ -16,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../api/client";
+import { Pagination } from "../components/Pagination";
 import type { ImageHostSummary, ImageTemplate } from "../types";
 
 type CategoryTab = "dev" | "in_use" | "pending" | "infra" | "all";
@@ -673,49 +672,13 @@ export function AdminImagesPage() {
       )}
 
       {/* Pagination Bar */}
-      {filteredImages.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400 pt-1">
-          <span>
-            顯示第 {(safePage - 1) * pageSize + 1}–
-            {Math.min(safePage * pageSize, filteredImages.length)} 筆，共{" "}
-            {filteredImages.length} 筆
-          </span>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={safePage <= 1}
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 cursor-pointer"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-              上一頁
-            </button>
-            {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => setCurrentPage(p)}
-                className={`px-2.5 py-1.5 rounded-lg font-medium cursor-pointer ${
-                  p === safePage
-                    ? "bg-indigo-600 text-white"
-                    : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                }`}
-              >
-                {p}
-              </button>
-            ))}
-            <button
-              type="button"
-              disabled={safePage >= totalPages}
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 cursor-pointer"
-            >
-              下一頁
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
+      <Pagination
+        page={safePage}
+        pageSize={pageSize}
+        total={filteredImages.length}
+        totalPages={totalPages}
+        onPageChange={setCurrentPage}
+      />
 
       {/* Delete confirmation modal (with inline error feedback!) */}
       {deleteTarget && (

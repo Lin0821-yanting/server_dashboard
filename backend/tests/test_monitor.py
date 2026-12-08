@@ -134,3 +134,80 @@ def test_exclusive_idle_gpu_reports_reserved_light_state(client, monkeypatch):
     assert "@david" in body["state_label"]
     assert "待機中" in body["state_label"]
 
+
+def test_audit_logs_paged_and_user_filter(client):
+    admin_token = login_token(client, "admin", "admin123")
+    # Create two users and a container for user_a to generate audit events
+    u1 = client.post(
+        "/api/users",
+        headers=auth_headers(admin_token),
+        json={"username": "user_a", "display_name": "A", "password": "password123"},
+    )
+    assert u1.status_code == 201
+    u1_id = u1.json()["id"]
+
+    u2 = client.post(
+        "/api/users",
+        headers=auth_headers(admin_token),
+        json={"username": "user_b", "display_name": "B", "password": "password123"},
+    )
+    assert u2.status_code == 201
+
+    img_id = client.get("/api/images", headers=auth_headers(admin_token)).json()[0]["id"]
+    c1 = client.post(
+        "/api/containers",
+        headers=auth_headers(admin_token),
+        json={
+            "name": "user_a-box",
+            "user_id": u1_id,
+            "image_id": img_id,
+            "cpu_limit": 2.0,
+            "ram_limit_gb": 8,
+            "shm_size_gb": 4,
+            "storage_quota_gb": 20,
+            "gpu_mode": "none",
+        },
+    )
+    assert c1.status_code == 201
+
+    user_a_token = login_token(client, "user_a", "password123")
+    assert user_a_token
+
+    # Test pagination
+    page1 = client.get(
+        "/api/audit/paged?page=1&page_size=2",
+        headers=auth_headers(admin_token),
+    )
+    assert page1.status_code == 200
+    p1_data = page1.json()
+    assert len(p1_data["items"]) == 2
+    assert p1_data["total"] >= 5
+    assert p1_data["total_pages"] >= 3
+    assert "user_a" in p1_data["users"]
+
+    # Test user filter: matches user_a's own login AND admin actions targeting/owning user_a
+    filtered = client.get(
+        "/api/audit/paged?user=user_a",
+        headers=auth_headers(admin_token),
+    )
+    assert filtered.status_code == 200
+    f_items = filtered.json()["items"]
+    actions = {item["action"] for item in f_items}
+    assert "LOGIN" in actions
+    assert "CREATE_USER" in actions
+    assert "CREATE_CONTAINER" in actions
+    assert all(
+        item["actor_username"] == "user_a"
+        or item["target"] == "user_a"
+        or "owner=user_a" in item["detail"]
+        for item in f_items
+    )
+
+    # Test action filter + search query
+    by_action = client.get(
+        "/api/audit/paged?action=CREATE_CONTAINER&q=user_a-box",
+        headers=auth_headers(admin_token),
+    )
+    assert by_action.status_code == 200
+    assert by_action.json()["total"] == 1
+
