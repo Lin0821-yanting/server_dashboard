@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { Plus, Trash2, Users } from "lucide-react";
 import { api } from "../api/client";
-import type { UserSummary } from "../types";
+import { WorkspaceDiskBanner } from "../components/WorkspaceDiskBanner";
+import type { StorageSummaryOut, UserSummary } from "../types";
 
 export function AdminUsersPage() {
   const [users, setUsers] = useState<UserSummary[]>([]);
+  const [storage, setStorage] = useState<StorageSummaryOut | null>(null);
   const [loading, setLoading] = useState(true);
+  const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [showCreate, setShowCreate] = useState(false);
@@ -19,14 +22,24 @@ export function AdminUsersPage() {
   const [maxStorage, setMaxStorage] = useState(100);
   const [allowGpu, setAllowGpu] = useState(true);
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (refreshStorage = false) => {
+    if (refreshStorage) {
+      setScanning(true);
+    } else {
+      setLoading(true);
+    }
     try {
-      setUsers(await api.listUsers());
+      const [uList, sSummary] = await Promise.all([
+        api.listUsers(),
+        api.getStorageSummary(refreshStorage),
+      ]);
+      setUsers(uList);
+      setStorage(sSummary);
     } catch (err) {
       setError(err instanceof Error ? err.message : "無法載入使用者清單");
     } finally {
       setLoading(false);
+      setScanning(false);
     }
   };
 
@@ -102,6 +115,14 @@ export function AdminUsersPage() {
           新增使用者
         </button>
       </div>
+
+      {storage && (
+        <WorkspaceDiskBanner
+          disk={storage.workspace_disk}
+          refreshing={scanning}
+          onRefresh={() => void load(true)}
+        />
+      )}
 
       {error && (
         <div className="rounded-xl border border-rose-500/30 bg-rose-500/15 px-4 py-3 text-sm text-rose-300">
@@ -232,7 +253,8 @@ export function AdminUsersPage() {
             <tr>
               <th className="px-4 py-3">使用者</th>
               <th className="px-4 py-3">角色</th>
-              <th className="px-4 py-3">CPU / RAM / 磁碟配額</th>
+              <th className="px-4 py-3">CPU / RAM 上限</th>
+              <th className="px-4 py-3">工作區磁碟用量 / 配額</th>
               <th className="px-4 py-3">GPU 權限</th>
               <th className="px-4 py-3">狀態</th>
               <th className="px-4 py-3 text-right">操作</th>
@@ -241,61 +263,87 @@ export function AdminUsersPage() {
           <tbody className="divide-y divide-slate-800/80">
             {loading ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
                   載入中...
                 </td>
               </tr>
             ) : (
-              users.map((u) => (
-                <tr key={u.id} className="hover:bg-slate-800/30">
-                  <td className="px-4 py-3">
-                    <div className="font-medium text-slate-100">{u.display_name}</div>
-                    <div className="text-xs text-slate-400">@{u.username}</div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-xs border ${
-                        u.role === "admin"
-                          ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
-                          : "bg-sky-500/15 text-sky-300 border-sky-500/30"
-                      }`}
-                    >
-                      {u.role === "admin" ? "管理者" : "使用者"}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-slate-300">
-                    {u.max_cpu_cores} Cores · {u.max_ram_gb} GB · {u.max_storage_gb} GB
-                  </td>
-                  <td className="px-4 py-3">
-                    {u.allow_gpu ? (
-                      <span className="text-emerald-400 text-xs font-medium">允許使用 GPU</span>
-                    ) : (
-                      <span className="text-slate-500 text-xs">僅限 CPU</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <button
-                      onClick={() => void toggleActive(u)}
-                      className={`px-2.5 py-0.5 rounded-full text-xs font-medium border cursor-pointer ${
-                        u.is_active
-                          ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                          : "bg-slate-800 text-slate-400 border-slate-700"
-                      }`}
-                    >
-                      {u.is_active ? "啟用中" : "已停用"}
-                    </button>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <button
-                      onClick={() => void handleDelete(u)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs text-rose-300 hover:bg-rose-500/20 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      刪除
-                    </button>
-                  </td>
-                </tr>
-              ))
+              users.map((u) => {
+                const storageItem = storage?.users.find((item) => item.user_id === u.id);
+                const usedGb = storageItem?.used_gb ?? u.storage_used_gb ?? 0;
+                const quotaGb = Math.max(u.max_storage_gb, 1);
+                const pct = storageItem?.usage_percent ?? Math.round((usedGb / quotaGb) * 1000) / 10;
+                const over = usedGb > u.max_storage_gb;
+
+                return (
+                  <tr key={u.id} className="hover:bg-slate-800/30">
+                    <td className="px-4 py-3">
+                      <div className="font-medium text-slate-100">{u.display_name}</div>
+                      <div className="text-xs text-slate-400">@{u.username}</div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-xs border ${
+                          u.role === "admin"
+                            ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                            : "bg-sky-500/15 text-sky-300 border-sky-500/30"
+                        }`}
+                      >
+                        {u.role === "admin" ? "管理者" : "使用者"}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-slate-300">
+                      {u.max_cpu_cores} Cores · {u.max_ram_gb} GB
+                    </td>
+                    <td className="px-4 py-3 min-w-[190px]">
+                      <div className="flex items-center justify-between text-xs mb-1">
+                        <span className={over ? "text-rose-400 font-semibold" : "text-slate-200"}>
+                          {usedGb} / {u.max_storage_gb} GB
+                        </span>
+                        <span className={over ? "text-rose-400" : "text-slate-400"}>
+                          {over ? "已超標" : `${pct}%`}
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${
+                            over ? "bg-rose-500" : pct >= 80 ? "bg-amber-500" : "bg-sky-500"
+                          }`}
+                          style={{ width: `${Math.min(Math.max(pct, 0), 100)}%` }}
+                        />
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      {u.allow_gpu ? (
+                        <span className="text-emerald-400 text-xs font-medium">允許使用 GPU</span>
+                      ) : (
+                        <span className="text-slate-500 text-xs">僅限 CPU</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <button
+                        onClick={() => void toggleActive(u)}
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-medium border cursor-pointer ${
+                          u.is_active
+                            ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                            : "bg-slate-800 text-slate-400 border-slate-700"
+                        }`}
+                      >
+                        {u.is_active ? "啟用中" : "已停用"}
+                      </button>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        onClick={() => void handleDelete(u)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        刪除
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>

@@ -6,6 +6,7 @@ from ..database import get_db
 from ..models import User
 from ..schemas import ChangePasswordRequest, LoginRequest, TokenResponse, UserSummary
 from ..services.audit import record_audit
+from ..services.storage import storage_service
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -25,12 +26,16 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
         )
     token = create_access_token(user)
     record_audit(db, user, "LOGIN", user.username, "User logged in")
-    return TokenResponse(access_token=token, user=UserSummary.model_validate(user))
+    summary = UserSummary.model_validate(user)
+    summary.storage_used_gb = storage_service.get_user_storage_gb(user.username)
+    return TokenResponse(access_token=token, user=summary)
 
 
 @router.get("/me", response_model=UserSummary)
 def get_me(current_user: User = Depends(get_current_user)):
-    return current_user
+    summary = UserSummary.model_validate(current_user)
+    summary.storage_used_gb = storage_service.get_user_storage_gb(current_user.username)
+    return summary
 
 
 @router.post("/password")

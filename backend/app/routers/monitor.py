@@ -1,12 +1,13 @@
 import asyncio
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_user, get_current_user_ws
 from ..database import SessionLocal, get_db
 from ..models import User
-from ..schemas import WorkstationStatus
+from ..schemas import StorageSummaryOut, WorkstationStatus
 from ..services.monitor import resource_monitor
+from ..services.storage import storage_service
 
 router = APIRouter(prefix="/api/monitor", tags=["Monitoring"])
 
@@ -17,6 +18,15 @@ def get_status(
     db: Session = Depends(get_db),
 ):
     return resource_monitor.collect(db)
+
+
+@router.get("/storage", response_model=StorageSummaryOut)
+def get_storage_summary(
+    refresh: bool = Query(default=False),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return storage_service.build_summary(db, current_user, refresh=refresh)
 
 
 @router.websocket("/ws")

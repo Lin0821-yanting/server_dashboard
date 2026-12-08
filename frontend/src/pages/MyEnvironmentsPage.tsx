@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
-import { Box, KeyRound, RefreshCw, X } from "lucide-react";
+import { Box, HardDrive, KeyRound, RefreshCw, X } from "lucide-react";
 import { api } from "../api/client";
 import { ContainerCard } from "../components/ContainerCard";
 import { useAuth } from "../context/AuthContext";
-import type { ContainerItem } from "../types";
+import type { ContainerItem, StorageSummaryOut } from "../types";
 
 export function MyEnvironmentsPage() {
   const { user } = useAuth();
   const [containers, setContainers] = useState<ContainerItem[]>([]);
+  const [storage, setStorage] = useState<StorageSummaryOut | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -17,12 +18,16 @@ export function MyEnvironmentsPage() {
   const [newPw, setNewPw] = useState("");
   const [pwMsg, setPwMsg] = useState<string | null>(null);
 
-  const load = async () => {
+  const load = async (refreshStorage = false) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.listContainers(false);
+      const [data, sSummary] = await Promise.all([
+        api.listContainers(false),
+        api.getStorageSummary(refreshStorage),
+      ]);
       setContainers(data);
+      setStorage(sSummary);
     } catch (err) {
       setError(err instanceof Error ? err.message : "無法載入環境清單");
     } finally {
@@ -94,7 +99,7 @@ export function MyEnvironmentsPage() {
             修改登入密碼
           </button>
           <button
-            onClick={() => void load()}
+            onClick={() => void load(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -102,6 +107,70 @@ export function MyEnvironmentsPage() {
           </button>
         </div>
       </div>
+
+      {storage && (
+        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs text-slate-400">
+              <span className="flex items-center gap-1.5 font-medium">
+                <HardDrive className="w-4 h-4 text-indigo-400" />
+                我的硬碟空間使用量
+              </span>
+              <span
+                className={
+                  storage.me.is_over_quota ? "text-rose-400 font-semibold" : "text-slate-300"
+                }
+              >
+                {storage.me.used_gb} / {storage.me.quota_gb} GB（
+                {storage.me.is_over_quota ? "已超過個人配額" : `${storage.me.usage_percent}%`}）
+              </span>
+            </div>
+            <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${
+                  storage.me.is_over_quota
+                    ? "bg-rose-500"
+                    : storage.me.usage_percent >= 80
+                    ? "bg-amber-500"
+                    : "bg-indigo-500"
+                }`}
+                style={{
+                  width: `${Math.min(Math.max(storage.me.usage_percent, 0), 100)}%`,
+                }}
+              />
+            </div>
+            <div className="text-[11px] font-mono text-slate-500 truncate">
+              目錄：{storage.me.workspace_path}
+            </div>
+          </div>
+
+          <div className="space-y-1.5 md:border-l md:border-slate-800 md:pl-4">
+            <div className="flex items-center justify-between text-xs text-slate-400">
+              <span className="font-medium">工作區總硬碟剩餘空間</span>
+              <span className="text-sky-300 font-medium">
+                剩餘 {storage.workspace_disk.free_gb.toLocaleString()} GB / 共{" "}
+                {storage.workspace_disk.total_gb.toLocaleString()} GB
+              </span>
+            </div>
+            <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${
+                  storage.workspace_disk.usage_percent >= 85 ? "bg-rose-500" : "bg-sky-500"
+                }`}
+                style={{
+                  width: `${Math.min(
+                    Math.max(storage.workspace_disk.usage_percent, 0),
+                    100
+                  )}%`,
+                }}
+              />
+            </div>
+            <div className="text-[11px] text-slate-500">
+              請將程式碼與模型權重存於容器內的 <code>/workspace</code>，避免寫入系統空間
+            </div>
+          </div>
+        </div>
+      )}
 
       {showPwForm && (
         <form

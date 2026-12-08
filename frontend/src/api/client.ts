@@ -3,6 +3,7 @@ import type {
   ContainerItem,
   GpuMode,
   ImageTemplate,
+  StorageSummaryOut,
   TokenResponse,
   UserSummary,
   WorkstationStatus,
@@ -63,6 +64,8 @@ export const api = {
     }),
 
   getMonitorStatus: () => request<WorkstationStatus>("/api/monitor/status"),
+  getStorageSummary: (refresh = false) =>
+    request<StorageSummaryOut>(`/api/monitor/storage?refresh=${refresh}`),
 
   listUsers: () => request<UserSummary[]>("/api/users"),
   createUser: (payload: {
