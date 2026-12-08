@@ -52,6 +52,11 @@ def test_sync_host_images_and_delete_with_host_flag(client, monkeypatch):
     ]
     monkeypatch.setattr(container_manager, "list_host_images", lambda: sample_host_images)
     monkeypatch.setattr(container_manager, "get_host_image_stats", lambda **_kw: (3, 19.27))
+    monkeypatch.setattr(
+        container_manager,
+        "get_host_image_usage_map",
+        lambda: {"qwen-vl-trainer:cuda12.8-torch2.8": ["user1"]},
+    )
 
     summary_resp = client.get("/api/images/host-summary", headers=auth_headers(admin_token))
     assert summary_resp.status_code == 200
@@ -66,12 +71,20 @@ def test_sync_host_images_and_delete_with_host_flag(client, monkeypatch):
     synced_tags = {img["docker_image"]: img for img in sync_data["images"]}
     assert "qwen-vl-trainer:cuda12.8-torch2.8" in synced_tags
     assert synced_tags["qwen-vl-trainer:cuda12.8-torch2.8"]["size_gb"] == 18.9
+    assert synced_tags["qwen-vl-trainer:cuda12.8-torch2.8"]["used_by_containers"] == ["user1"]
+    assert synced_tags["qwen-vl-trainer:cuda12.8-torch2.8"]["is_infra"] is False
     assert "goharbor/harbor-core:v2.10.0" not in synced_tags
+
+    # Host summary now reports 1 in-use image
+    summary_after = client.get("/api/images/host-summary", headers=auth_headers(admin_token))
+    assert summary_after.json()["in_use_count"] == 1
 
     # Sync including infrastructure images
     sync_all = client.post("/api/images/sync?include_infra=true", headers=auth_headers(admin_token))
     assert sync_all.status_code == 200
     assert sync_all.json()["added"] == 2
+    all_tags = {img["docker_image"]: img for img in sync_all.json()["images"]}
+    assert all_tags["goharbor/harbor-core:v2.10.0"]["is_infra"] is True
 
     # Delete with remove_from_host=true propagates conflict if host container holds image
     qwen_id = synced_tags["qwen-vl-trainer:cuda12.8-torch2.8"]["id"]

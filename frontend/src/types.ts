@@ -32,6 +32,8 @@ export interface ImageTemplate {
   has_codeserver: boolean;
   is_pulled: boolean;
   size_gb: number | null;
+  is_infra: boolean;
+  used_by_containers: string[];
   pull_status: "ready" | "idle" | "pulling" | "error";
   pull_progress: string;
   pull_percent: number | null;
@@ -45,6 +47,7 @@ export interface ImageHostSummary {
   host_total_size_gb: number;
   managed_count: number;
   ready_count: number;
+  in_use_count: number;
 }
 
 export interface ImageSyncResult {

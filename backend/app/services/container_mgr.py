@@ -482,9 +482,39 @@ class ContainerManager:
         total_bytes = sum((img.attrs.get("Size") or 0) for img in imgs)
         return len(imgs), round(total_bytes / (1024**3), 1)
 
+    def get_host_image_usage_map(self) -> dict[str, list[str]]:
+        if self.get_mode() != "real" or not self._docker_client:
+            return {}
+        usage: dict[str, list[str]] = {}
+        try:
+            for c in self._docker_client.containers.list(all=True):
+                cname = c.name
+                tags: set[str] = set()
+                cfg_img = (c.attrs.get("Config") or {}).get("Image")
+                if cfg_img:
+                    tags.add(cfg_img)
+                try:
+                    for t in c.image.tags or []:
+                        tags.add(t)
+                except Exception:
+                    pass
+                for tag in tags:
+                    usage.setdefault(tag, [])
+                    if cname not in usage[tag]:
+                        usage[tag].append(cname)
+        except Exception:
+            pass
+        return usage
+
     def remove_host_image(self, docker_image: str) -> None:
         if self.get_mode() != "real" or not self._docker_client:
             return
+        usage = self.get_host_image_usage_map().get(docker_image, [])
+        if usage:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"無法刪除映像檔「{docker_image}」：目前仍有容器正在使用（{', '.join(usage)}），請先停止並移除對應容器。",
+            )
         try:
             self._docker_client.images.remove(image=docker_image, force=False)
         except Exception as exc:
@@ -493,7 +523,7 @@ class ContainerManager:
                 return
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"無法從伺服器刪除映像檔 '{docker_image}'（可能仍有容器正在使用）：{err_msg}",
+                detail=f"無法從伺服器刪除映像檔「{docker_image}」（仍有容器正在使用）：{err_msg}",
             ) from exc
 
     def get_image_pull_state(self, docker_image: str, is_pulled: bool) -> dict:
