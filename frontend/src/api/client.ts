@@ -2,6 +2,8 @@ import type {
   AuditLogItem,
   ContainerItem,
   GpuMode,
+  ImageHostSummary,
+  ImageSyncResult,
   ImageTemplate,
   StorageSummaryOut,
   TokenResponse,
@@ -105,6 +107,11 @@ export const api = {
     request<void>(`/api/users/${userId}`, { method: "DELETE" }),
 
   listImages: () => request<ImageTemplate[]>("/api/images"),
+  getImageHostSummary: () => request<ImageHostSummary>("/api/images/host-summary"),
+  syncImages: (includeInfra = false) =>
+    request<ImageSyncResult>(`/api/images/sync?include_infra=${includeInfra}`, {
+      method: "POST",
+    }),
   createImage: (payload: {
     name: string;
     docker_image: string;
@@ -119,8 +126,10 @@ export const api = {
     }),
   pullImage: (imageId: number) =>
     request<ImageTemplate>(`/api/images/${imageId}/pull`, { method: "POST" }),
-  deleteImage: (imageId: number) =>
-    request<void>(`/api/images/${imageId}`, { method: "DELETE" }),
+  deleteImage: (imageId: number, removeFromHost = false) =>
+    request<void>(`/api/images/${imageId}?remove_from_host=${removeFromHost}`, {
+      method: "DELETE",
+    }),
 
   listContainers: (allUsers = false) =>
     request<ContainerItem[]>(`/api/containers?all_users=${allUsers}`),

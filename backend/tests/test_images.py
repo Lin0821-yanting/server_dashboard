@@ -37,3 +37,61 @@ def test_image_list_create_and_pull_status(client):
     pulled = pull_resp.json()
     assert pulled["is_pulled"] is True
     assert pulled["pull_status"] == "ready"
+
+
+def test_sync_host_images_and_delete_with_host_flag(client, monkeypatch):
+    from fastapi import HTTPException
+    from app.services.container_mgr import container_manager
+
+    admin_token = login_token(client, "admin", "admin123")
+
+    sample_host_images = [
+        {"docker_image": "qwen-vl-trainer:cuda12.8-torch2.8", "size_gb": 18.9},
+        {"docker_image": "goharbor/harbor-core:v2.10.0", "size_gb": 0.17},
+        {"docker_image": "server_dashboard-backend:latest", "size_gb": 0.2},
+    ]
+    monkeypatch.setattr(container_manager, "list_host_images", lambda: sample_host_images)
+    monkeypatch.setattr(container_manager, "get_host_image_stats", lambda **_kw: (3, 19.27))
+
+    summary_resp = client.get("/api/images/host-summary", headers=auth_headers(admin_token))
+    assert summary_resp.status_code == 200
+    assert summary_resp.json()["host_image_count"] == 3
+
+    # Sync excluding infrastructure images
+    sync_resp = client.post("/api/images/sync?include_infra=false", headers=auth_headers(admin_token))
+    assert sync_resp.status_code == 200
+    sync_data = sync_resp.json()
+    assert sync_data["added"] == 1
+    assert sync_data["skipped_infra"] == 2
+    synced_tags = {img["docker_image"]: img for img in sync_data["images"]}
+    assert "qwen-vl-trainer:cuda12.8-torch2.8" in synced_tags
+    assert synced_tags["qwen-vl-trainer:cuda12.8-torch2.8"]["size_gb"] == 18.9
+    assert "goharbor/harbor-core:v2.10.0" not in synced_tags
+
+    # Sync including infrastructure images
+    sync_all = client.post("/api/images/sync?include_infra=true", headers=auth_headers(admin_token))
+    assert sync_all.status_code == 200
+    assert sync_all.json()["added"] == 2
+
+    # Delete with remove_from_host=true propagates conflict if host container holds image
+    qwen_id = synced_tags["qwen-vl-trainer:cuda12.8-torch2.8"]["id"]
+
+    def _blocked(_docker_image: str):
+        raise HTTPException(status_code=409, detail="image in use")
+
+    monkeypatch.setattr(container_manager, "remove_host_image", _blocked)
+    blocked_del = client.delete(
+        f"/api/images/{qwen_id}?remove_from_host=true",
+        headers=auth_headers(admin_token),
+    )
+    assert blocked_del.status_code == 409
+
+    # When host remove succeeds, template is deleted
+    removed_calls = []
+    monkeypatch.setattr(container_manager, "remove_host_image", lambda img: removed_calls.append(img))
+    ok_del = client.delete(
+        f"/api/images/{qwen_id}?remove_from_host=true",
+        headers=auth_headers(admin_token),
+    )
+    assert ok_del.status_code == 204
+    assert removed_calls == ["qwen-vl-trainer:cuda12.8-torch2.8"]

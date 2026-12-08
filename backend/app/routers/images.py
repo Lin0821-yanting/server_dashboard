@@ -1,14 +1,43 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_user, require_admin
 from ..database import get_db
 from ..models import ImageTemplate, User
-from ..schemas import ImageTemplateCreate, ImageTemplateOut
+from ..schemas import (
+    ImageHostSummaryOut,
+    ImageSyncOut,
+    ImageTemplateCreate,
+    ImageTemplateOut,
+)
 from ..services.audit import record_audit
 from ..services.container_mgr import container_manager
 
 router = APIRouter(prefix="/api/images", tags=["Images"])
+
+INFRA_IMAGE_PREFIXES = (
+    "goharbor/",
+    "server_dashboard-",
+    "nginx:",
+    "hello-world:",
+    "gdms_tool/",
+)
+
+
+def _is_infra_image(docker_image: str) -> bool:
+    return docker_image.startswith(INFRA_IMAGE_PREFIXES)
+
+
+def _derive_template_name(docker_image: str, existing_names: set[str]) -> str:
+    parts = docker_image.split("/")
+    base = "/".join(parts[-2:]) if len(parts) >= 2 else parts[0]
+    candidate = base[:120]
+    if candidate not in existing_names:
+        return candidate
+    idx = 2
+    while f"{candidate[:110]} ({idx})" in existing_names:
+        idx += 1
+    return f"{candidate[:110]} ({idx})"
 
 
 def _to_image_out(img: ImageTemplate) -> ImageTemplateOut:
@@ -22,6 +51,7 @@ def _to_image_out(img: ImageTemplate) -> ImageTemplateOut:
         has_jupyter=img.has_jupyter,
         has_codeserver=img.has_codeserver,
         is_pulled=img.is_pulled,
+        size_gb=img.size_gb,
         pull_status=state["pull_status"],
         pull_progress=state["pull_progress"],
         pull_percent=state["pull_percent"],
@@ -43,9 +73,100 @@ def list_images(
             if img.is_pulled != exists:
                 img.is_pulled = exists
                 changed = True
+            if exists and img.size_gb is None:
+                img.size_gb = container_manager.get_image_size_gb(img.docker_image)
+                changed = True
         if changed:
             db.commit()
     return [_to_image_out(img) for img in items]
+
+
+@router.get("/host-summary", response_model=ImageHostSummaryOut)
+def get_host_image_summary(
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    items = db.query(ImageTemplate).all()
+    ready_count = sum(1 for i in items if i.is_pulled)
+    host_count, host_total_size_gb = container_manager.get_host_image_stats(
+        fallback_count=ready_count
+    )
+    mode = "real" if container_manager.get_mode() == "real" else "simulation"
+    return ImageHostSummaryOut(
+        mode=mode,
+        host_image_count=host_count,
+        host_total_size_gb=host_total_size_gb,
+        managed_count=len(items),
+        ready_count=ready_count,
+    )
+
+
+@router.post("/sync", response_model=ImageSyncOut)
+def sync_host_images(
+    include_infra: bool = Query(default=False),
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    host_images = container_manager.list_host_images()
+    existing_items = db.query(ImageTemplate).all()
+    by_docker_image = {img.docker_image: img for img in existing_items}
+    existing_names = {img.name for img in existing_items}
+
+    added = 0
+    updated = 0
+    skipped_infra = 0
+
+    for entry in host_images:
+        docker_image = entry["docker_image"]
+        size_gb = entry.get("size_gb")
+
+        if docker_image in by_docker_image:
+            existing = by_docker_image[docker_image]
+            if not existing.is_pulled or existing.size_gb != size_gb:
+                existing.is_pulled = True
+                existing.size_gb = size_gb
+                updated += 1
+            continue
+
+        if not include_infra and _is_infra_image(docker_image):
+            skipped_infra += 1
+            continue
+
+        new_name = _derive_template_name(docker_image, existing_names)
+        existing_names.add(new_name)
+        tpl = ImageTemplate(
+            name=new_name,
+            docker_image=docker_image,
+            description="從工作站本機 Docker 同步匯入的映像檔",
+            has_ssh=True,
+            has_jupyter=True,
+            has_codeserver=True,
+            is_pulled=True,
+            size_gb=size_gb,
+        )
+        db.add(tpl)
+        by_docker_image[docker_image] = tpl
+        added += 1
+
+    db.commit()
+    all_items = db.query(ImageTemplate).order_by(ImageTemplate.id.asc()).all()
+    host_count, _ = container_manager.get_host_image_stats(
+        fallback_count=sum(1 for i in all_items if i.is_pulled)
+    )
+    record_audit(
+        db,
+        admin,
+        "SYNC_IMAGES",
+        "host_docker",
+        f"added={added}, updated={updated}, skipped_infra={skipped_infra}",
+    )
+    return ImageSyncOut(
+        added=added,
+        updated=updated,
+        skipped_infra=skipped_infra,
+        host_image_count=host_count,
+        images=[_to_image_out(img) for img in all_items],
+    )
 
 
 @router.post("", response_model=ImageTemplateOut, status_code=status.HTTP_201_CREATED)
@@ -58,7 +179,21 @@ def create_image(
     if existing:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"映像檔名稱 '{payload.name}' 已存在")
 
-    image = ImageTemplate(**payload.model_dump(), is_pulled=False)
+    exists_on_host = (
+        container_manager.image_exists(payload.docker_image)
+        if container_manager.get_mode() == "real"
+        else False
+    )
+    size_gb = (
+        container_manager.get_image_size_gb(payload.docker_image)
+        if exists_on_host
+        else None
+    )
+    image = ImageTemplate(
+        **payload.model_dump(),
+        is_pulled=exists_on_host,
+        size_gb=size_gb,
+    )
     db.add(image)
     db.commit()
     db.refresh(image)
@@ -77,6 +212,8 @@ def pull_image(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="找不到映像檔模板")
     completed_sync = container_manager.pull_image(image.docker_image)
     image.is_pulled = completed_sync or container_manager.image_exists(image.docker_image)
+    if image.is_pulled:
+        image.size_gb = container_manager.get_image_size_gb(image.docker_image)
     db.commit()
     db.refresh(image)
     record_audit(db, admin, "PULL_IMAGE", image.name, image.docker_image)
@@ -86,6 +223,7 @@ def pull_image(
 @router.delete("/{image_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_image(
     image_id: int,
+    remove_from_host: bool = Query(default=False),
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -97,7 +235,16 @@ def delete_image(
             status_code=status.HTTP_409_CONFLICT,
             detail="仍有容器使用此映像檔模板，無法刪除",
         )
+    if remove_from_host:
+        container_manager.remove_host_image(image.docker_image)
     name = image.name
+    docker_image = image.docker_image
     db.delete(image)
     db.commit()
-    record_audit(db, admin, "DELETE_IMAGE", name, "Removed image template")
+    record_audit(
+        db,
+        admin,
+        "DELETE_IMAGE",
+        name,
+        f"docker_image={docker_image}, remove_from_host={remove_from_host}",
+    )

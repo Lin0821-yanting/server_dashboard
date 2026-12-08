@@ -68,11 +68,17 @@ def seed_initial_data(db: Session) -> None:
 
 def ensure_schema_migrations() -> None:
     inspector = inspect(engine)
-    if "containers" in inspector.get_table_names():
+    tables = set(inspector.get_table_names())
+    if "containers" in tables:
         cols = {c["name"] for c in inspector.get_columns("containers")}
         if "ssh_password" not in cols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE containers ADD COLUMN ssh_password VARCHAR(64) NOT NULL DEFAULT ''"))
+    if "image_templates" in tables:
+        img_cols = {c["name"] for c in inspector.get_columns("image_templates")}
+        if "size_gb" not in img_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE image_templates ADD COLUMN size_gb FLOAT"))
 
 
 @asynccontextmanager
@@ -91,7 +97,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title=settings.app_name,
-        version="0.2.1",
+        version="0.3.0",
         description="實驗室工作站資源監控與 Docker/GPU 容器管理平台",
         lifespan=lifespan,
     )
