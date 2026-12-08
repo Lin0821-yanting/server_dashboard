@@ -81,6 +81,7 @@ class ImageTemplateOut(BaseModel):
     has_jupyter: bool
     has_codeserver: bool
     is_pulled: bool
+    size_gb: float | None = None
     pull_status: Literal["ready", "idle", "pulling", "error"] = "idle"
     pull_progress: str = ""
     pull_percent: float | None = None
@@ -88,6 +89,22 @@ class ImageTemplateOut(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class ImageHostSummaryOut(BaseModel):
+    mode: Literal["real", "simulation"]
+    host_image_count: int
+    host_total_size_gb: float
+    managed_count: int
+    ready_count: int
+
+
+class ImageSyncOut(BaseModel):
+    added: int
+    updated: int
+    skipped_infra: int
+    host_image_count: int
+    images: list[ImageTemplateOut]
 
 
 # --- Containers ---

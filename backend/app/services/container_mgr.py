@@ -452,6 +452,50 @@ class ContainerManager:
         except Exception:
             return False
 
+    def get_image_size_gb(self, docker_image: str) -> float | None:
+        if self.get_mode() != "real" or not self._docker_client:
+            return None
+        try:
+            img = self._docker_client.images.get(docker_image)
+            return round((img.attrs.get("Size") or 0) / (1024**3), 2)
+        except Exception:
+            return None
+
+    def list_host_images(self) -> list[dict]:
+        if self.get_mode() != "real" or not self._docker_client:
+            return []
+        results: list[dict] = []
+        seen_tags: set[str] = set()
+        for img in self._docker_client.images.list():
+            size_gb = round((img.attrs.get("Size") or 0) / (1024**3), 2)
+            for tag in img.tags or []:
+                if tag == "<none>:<none>" or tag in seen_tags:
+                    continue
+                seen_tags.add(tag)
+                results.append({"docker_image": tag, "size_gb": size_gb})
+        return results
+
+    def get_host_image_stats(self, fallback_count: int) -> tuple[int, float]:
+        if self.get_mode() != "real" or not self._docker_client:
+            return fallback_count, 0.0
+        imgs = self._docker_client.images.list()
+        total_bytes = sum((img.attrs.get("Size") or 0) for img in imgs)
+        return len(imgs), round(total_bytes / (1024**3), 1)
+
+    def remove_host_image(self, docker_image: str) -> None:
+        if self.get_mode() != "real" or not self._docker_client:
+            return
+        try:
+            self._docker_client.images.remove(image=docker_image, force=False)
+        except Exception as exc:
+            err_msg = str(exc)
+            if "No such image" in err_msg or "404" in err_msg:
+                return
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"無法從伺服器刪除映像檔 '{docker_image}'（可能仍有容器正在使用）：{err_msg}",
+            ) from exc
+
     def get_image_pull_state(self, docker_image: str, is_pulled: bool) -> dict:
         if docker_image in self._pulling_images:
             return {

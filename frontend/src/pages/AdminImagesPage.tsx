@@ -1,14 +1,31 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { AlertCircle, Download, HardDrive, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import {
+  AlertCircle,
+  Download,
+  FolderSync,
+  HardDrive,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Trash2,
+  X,
+} from "lucide-react";
 import { api } from "../api/client";
-import type { ImageTemplate } from "../types";
+import type { ImageHostSummary, ImageTemplate } from "../types";
 
 export function AdminImagesPage() {
   const [images, setImages] = useState<ImageTemplate[]>([]);
+  const [hostSummary, setHostSummary] = useState<ImageHostSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [includeInfra, setIncludeInfra] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
+
+  const [deleteTarget, setDeleteTarget] = useState<ImageTemplate | null>(null);
+  const [removeFromHost, setRemoveFromHost] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const [name, setName] = useState("");
   const [dockerImage, setDockerImage] = useState("");
@@ -20,8 +37,12 @@ export function AdminImagesPage() {
   const load = useCallback(async (showSpinner = false) => {
     if (showSpinner) setRefreshing(true);
     try {
-      const data = await api.listImages();
-      setImages(Array.isArray(data) ? data : []);
+      const [imgList, summary] = await Promise.all([
+        api.listImages(),
+        api.getImageHostSummary(),
+      ]);
+      setImages(Array.isArray(imgList) ? imgList : []);
+      setHostSummary(summary);
     } catch (err) {
       setError(err instanceof Error ? err.message : "無法載入映像檔列表");
     } finally {
@@ -33,7 +54,6 @@ export function AdminImagesPage() {
     void load();
   }, [load]);
 
-  // Auto-poll every 2s while any image is pulling in the background
   const hasPulling = images.some((img) => img.pull_status === "pulling");
   useEffect(() => {
     if (!hasPulling) return;
@@ -42,6 +62,26 @@ export function AdminImagesPage() {
     }, 2000);
     return () => window.clearInterval(timer);
   }, [hasPulling, load]);
+
+  const handleSync = async () => {
+    setError(null);
+    setNotice(null);
+    setSyncing(true);
+    try {
+      const res = await api.syncImages(includeInfra);
+      setImages(res.images);
+      const summary = await api.getImageHostSummary();
+      setHostSummary(summary);
+      setNotice(
+        `同步完成：新增 ${res.added} 個、更新 ${res.updated} 個映像檔` +
+          (res.skipped_infra > 0 ? `（已略過 ${res.skipped_infra} 個基礎服務映像檔）` : "")
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "同步工作站映像檔失敗");
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,13 +121,25 @@ export function AdminImagesPage() {
     }
   };
 
-  const handleDelete = async (id: number) => {
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
     setError(null);
+    setNotice(null);
+    setDeleting(true);
     try {
-      await api.deleteImage(id);
-      await load(true);
+      await api.deleteImage(deleteTarget.id, removeFromHost);
+      setNotice(
+        removeFromHost
+          ? `已移除模板「${deleteTarget.name}」並從伺服器刪除映像檔。`
+          : `已從平台移除模板「${deleteTarget.name}」（伺服器本機映像檔仍保留）。`
+      );
+      setDeleteTarget(null);
+      setRemoveFromHost(false);
+      await load(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "刪除映像檔失敗");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -100,11 +152,11 @@ export function AdminImagesPage() {
             映像檔模板管理
           </h2>
           <p className="text-sm text-slate-400 mt-1">
-            管理實驗室標準化 Docker 開發環境模板（PyTorch / TensorFlow / Conda）
+            管理實驗室標準化 Docker 開發環境模板，或同步匯入工作站現有映像檔
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => void load(true)}
             disabled={refreshing}
@@ -122,6 +174,54 @@ export function AdminImagesPage() {
           </button>
         </div>
       </div>
+
+      {/* Host Docker Image Sync Summary */}
+      {hostSummary && (
+        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1 text-sm">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+              <span className="text-slate-300">
+                工作站 Docker 現有映像檔：
+                <strong className="text-sky-300 ml-1">{hostSummary.host_image_count} 個</strong>
+                {hostSummary.host_total_size_gb > 0 && (
+                  <span className="text-xs text-slate-400 ml-1">
+                    （總大小約 {hostSummary.host_total_size_gb} GB）
+                  </span>
+                )}
+              </span>
+              <span className="text-slate-300">
+                平台已納管模板：
+                <strong className="text-emerald-300 ml-1">{hostSummary.managed_count} 個</strong>
+                <span className="text-xs text-slate-400 ml-1">
+                  （已就緒 {hostSummary.ready_count} 個）
+                </span>
+              </span>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeInfra}
+                onChange={(e) => setIncludeInfra(e.target.checked)}
+              />
+              同步時包含系統基礎服務映像檔（Harbor / 本平台映像檔）
+            </label>
+          </div>
+
+          <button
+            type="button"
+            disabled={syncing}
+            onClick={() => void handleSync()}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium bg-sky-600/20 text-sky-300 border border-sky-500/30 hover:bg-sky-600/30 disabled:opacity-50 cursor-pointer"
+          >
+            {syncing ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <FolderSync className="w-4 h-4" />
+            )}
+            {syncing ? "同步掃描中..." : "同步伺服器映像檔"}
+          </button>
+        </div>
+      )}
 
       {notice && (
         <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/15 px-4 py-3 text-sm text-indigo-200">
@@ -229,25 +329,32 @@ export function AdminImagesPage() {
             >
               <div className="space-y-2">
                 <div className="flex items-start justify-between gap-2">
-                  <h3 className="font-semibold text-slate-100">{img.name}</h3>
-                  {isPulling ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs border bg-indigo-500/15 text-indigo-300 border-indigo-500/30">
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                      拉取中
-                    </span>
-                  ) : isReady ? (
-                    <span className="px-2.5 py-0.5 rounded-full text-xs border bg-emerald-500/15 text-emerald-300 border-emerald-500/30">
-                      已就緒
-                    </span>
-                  ) : isError ? (
-                    <span className="px-2.5 py-0.5 rounded-full text-xs border bg-rose-500/15 text-rose-300 border-rose-500/30">
-                      拉取失敗
-                    </span>
-                  ) : (
-                    <span className="px-2.5 py-0.5 rounded-full text-xs border bg-amber-500/15 text-amber-300 border-amber-500/30">
-                      待拉取
-                    </span>
-                  )}
+                  <h3 className="font-semibold text-slate-100 break-all">{img.name}</h3>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {img.size_gb != null && (
+                      <span className="px-2 py-0.5 rounded-full text-[11px] bg-slate-800 text-slate-300 border border-slate-700">
+                        {img.size_gb} GB
+                      </span>
+                    )}
+                    {isPulling ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs border bg-indigo-500/15 text-indigo-300 border-indigo-500/30">
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        拉取中
+                      </span>
+                    ) : isReady ? (
+                      <span className="px-2.5 py-0.5 rounded-full text-xs border bg-emerald-500/15 text-emerald-300 border-emerald-500/30">
+                        已就緒
+                      </span>
+                    ) : isError ? (
+                      <span className="px-2.5 py-0.5 rounded-full text-xs border bg-rose-500/15 text-rose-300 border-rose-500/30">
+                        拉取失敗
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-0.5 rounded-full text-xs border bg-amber-500/15 text-amber-300 border-amber-500/30">
+                        待拉取
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="text-xs font-mono text-indigo-300 break-all">
@@ -310,7 +417,10 @@ export function AdminImagesPage() {
                   )}
                   <button
                     disabled={isPulling}
-                    onClick={() => void handleDelete(img.id)}
+                    onClick={() => {
+                      setRemoveFromHost(false);
+                      setDeleteTarget(img);
+                    }}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs text-rose-300 hover:bg-rose-500/20 disabled:opacity-40 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -322,6 +432,63 @@ export function AdminImagesPage() {
           );
         })}
       </div>
+
+      {/* Delete confirmation modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-slate-100">確認刪除映像檔模板</h3>
+              <button
+                onClick={() => setDeleteTarget(null)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="text-sm text-slate-300 space-y-1">
+              <div>模板：{deleteTarget.name}</div>
+              <div className="text-xs font-mono text-indigo-300 break-all">
+                {deleteTarget.docker_image}
+              </div>
+            </div>
+
+            <label className="flex items-start gap-2.5 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={removeFromHost}
+                onChange={(e) => setRemoveFromHost(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                <strong>同時從工作站伺服器刪除實體映像檔（docker rmi）</strong>
+                <br />
+                若工作站上有任何運行或停止中的容器仍在使用該映像檔，Docker 會保護並拒絕刪除。
+              </span>
+            </label>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 rounded-lg text-sm bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void confirmDelete()}
+                className="px-4 py-2 rounded-lg text-sm font-medium bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white cursor-pointer"
+              >
+                {deleting ? "刪除中..." : "確認刪除"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

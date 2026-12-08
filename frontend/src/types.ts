@@ -31,11 +31,28 @@ export interface ImageTemplate {
   has_jupyter: boolean;
   has_codeserver: boolean;
   is_pulled: boolean;
+  size_gb: number | null;
   pull_status: "ready" | "idle" | "pulling" | "error";
   pull_progress: string;
   pull_percent: number | null;
   pull_error: string | null;
   created_at: string;
+}
+
+export interface ImageHostSummary {
+  mode: "real" | "simulation";
+  host_image_count: number;
+  host_total_size_gb: number;
+  managed_count: number;
+  ready_count: number;
+}
+
+export interface ImageSyncResult {
+  added: number;
+  updated: number;
+  skipped_infra: number;
+  host_image_count: number;
+  images: ImageTemplate[];
 }
 
 export interface ContainerConnectionInfo {
