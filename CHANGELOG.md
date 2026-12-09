@@ -2,6 +2,14 @@
 
 本專案採用 [Semantic Versioning (SemVer)](https://semver.org/) 語意化版本規範。
 
+## [0.5.0] - 2026-12-09
+### Added
+- 管理者「使用者與資源配額管理」新增 **「編輯配額」** 功能：
+  - 可隨時調整已建立使用者的 **CPU 核心上限、RAM 上限、儲存空間上限、GPU 授權、角色權限、顯示名稱、Email、帳號狀態與重設密碼**（呼叫 `PATCH /api/users/{user_id}`）。
+  - 後端新增防止管理者將目前登入帳號降級為一般使用者的保護。
+- 管理者「全域容器與資源分配」新增 **「調整資源」** 功能（`PATCH /api/containers/{container_id}` 與 `<EditContainerModal />`）：
+  - 在不刪除既有容器的前提下，直接調整容器的 **CPU 核心數、RAM 記憶體上限、儲存配額、GPU 分配模式（共享/獨佔）與備註**；真實環境下會透過 Docker `update` 即時套用 CPU 與記憶體上限，並受使用者最新配額上限保護。
+
 ## [0.4.0] - 2026-12-09
 ### Added
 - 即時狀態儀表板新增互動式時間序列趨勢圖表（`TelemetryCharts`）：

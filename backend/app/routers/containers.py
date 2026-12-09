@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from ..auth import get_current_user, require_admin
 from ..database import get_db
 from ..models import ContainerInstance, User
-from ..schemas import ContainerCreate, ContainerOut
+from ..schemas import ContainerCreate, ContainerOut, ContainerUpdate
 from ..services.audit import record_audit
 from ..services.container_mgr import container_manager
 
@@ -58,6 +58,30 @@ def create_container(
         f"owner={instance.owner.username}, cpu={instance.cpu_limit}, ram={instance.ram_limit_gb}GB, gpu={instance.gpu_mode}",
     )
     return container_manager.to_schema(instance)
+
+
+@router.patch("/{container_id}", response_model=ContainerOut)
+def update_container(
+    container_id: int,
+    payload: ContainerUpdate,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    instance = db.get(ContainerInstance, container_id)
+    if not instance:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="找不到指定的容器")
+    updated = container_manager.update_container(db, instance, payload)
+    record_audit(
+        db,
+        admin,
+        "UPDATE_CONTAINER",
+        updated.name,
+        (
+            f"cpu={updated.cpu_limit}, ram={updated.ram_limit_gb}GB, "
+            f"storage={updated.storage_quota_gb}GB, gpu={updated.gpu_mode}"
+        ),
+    )
+    return container_manager.to_schema(updated)
 
 
 @router.post("/{container_id}/start", response_model=ContainerOut)

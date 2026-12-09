@@ -73,8 +73,11 @@ def update_user(
 
     if user.id == admin.id and payload.is_active is False:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="無法停用目前登入的管理者帳號")
+    if user.id == admin.id and payload.role == "user":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="無法降級目前登入的管理者權限")
 
     updates = payload.model_dump(exclude_unset=True)
+    updated_keys = list(updates.keys())
     if "password" in updates:
         password = updates.pop("password")
         if password:
@@ -85,7 +88,16 @@ def update_user(
 
     db.commit()
     db.refresh(user)
-    record_audit(db, admin, "UPDATE_USER", user.username, f"updated fields={list(updates.keys())}")
+    record_audit(
+        db,
+        admin,
+        "UPDATE_USER",
+        user.username,
+        (
+            f"fields={updated_keys}, cpu={user.max_cpu_cores}, "
+            f"ram={user.max_ram_gb}GB, storage={user.max_storage_gb}GB, gpu={user.allow_gpu}"
+        ),
+    )
     return _to_user_summary(user)
 
 

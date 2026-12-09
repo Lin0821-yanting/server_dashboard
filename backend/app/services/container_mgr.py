@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..models import ContainerInstance, ImageTemplate, User
-from ..schemas import ContainerConnectionInfo, ContainerCreate, ContainerOut
+from ..schemas import ContainerConnectionInfo, ContainerCreate, ContainerOut, ContainerUpdate
 from .storage import storage_service
 
 
@@ -103,27 +103,44 @@ class ContainerManager:
                     detail=f"目前 RTX 4500 已被獨佔訓練容器鎖定：{names}",
                 )
 
-    def validate_user_quotas(self, user: User, payload: ContainerCreate) -> None:
-        if payload.cpu_limit > user.max_cpu_cores:
+    def _validate_resource_limits(
+        self,
+        user: User,
+        cpu_limit: float,
+        ram_limit_gb: int,
+        storage_quota_gb: int,
+        gpu_mode: str,
+    ) -> None:
+        """Ensure requested container resources stay within the owner's account quotas."""
+        if cpu_limit > user.max_cpu_cores:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"CPU 配額 ({payload.cpu_limit}) 超過使用者上限 ({user.max_cpu_cores} cores)",
+                detail=f"CPU 配額 ({cpu_limit}) 超過使用者上限 ({user.max_cpu_cores} cores)",
             )
-        if payload.ram_limit_gb > user.max_ram_gb:
+        if ram_limit_gb > user.max_ram_gb:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"RAM 配額 ({payload.ram_limit_gb} GB) 超過使用者上限 ({user.max_ram_gb} GB)",
+                detail=f"RAM 配額 ({ram_limit_gb} GB) 超過使用者上限 ({user.max_ram_gb} GB)",
             )
-        if payload.storage_quota_gb > user.max_storage_gb:
+        if storage_quota_gb > user.max_storage_gb:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"儲存配額 ({payload.storage_quota_gb} GB) 超過使用者上限 ({user.max_storage_gb} GB)",
+                detail=f"儲存配額 ({storage_quota_gb} GB) 超過使用者上限 ({user.max_storage_gb} GB)",
             )
-        if payload.gpu_mode != "none" and not user.allow_gpu:
+        if gpu_mode != "none" and not user.allow_gpu:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="該使用者目前未被授權使用 GPU 資源",
             )
+
+    def validate_user_quotas(self, user: User, payload: ContainerCreate) -> None:
+        self._validate_resource_limits(
+            user=user,
+            cpu_limit=payload.cpu_limit,
+            ram_limit_gb=payload.ram_limit_gb,
+            storage_quota_gb=payload.storage_quota_gb,
+            gpu_mode=payload.gpu_mode,
+        )
 
     def create_container(self, db: Session, payload: ContainerCreate) -> ContainerInstance:
         user = db.get(User, payload.user_id)
@@ -401,6 +418,63 @@ class ContainerManager:
 
         instance.status = "running"
         instance.last_started_at = datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(instance)
+        return instance
+
+    def update_container(
+        self, db: Session, instance: ContainerInstance, payload: ContainerUpdate
+    ) -> ContainerInstance:
+        """Update container resource limits and live-apply CPU/RAM changes via Docker Engine."""
+        new_cpu = payload.cpu_limit if payload.cpu_limit is not None else instance.cpu_limit
+        new_ram = payload.ram_limit_gb if payload.ram_limit_gb is not None else instance.ram_limit_gb
+        new_storage = (
+            payload.storage_quota_gb
+            if payload.storage_quota_gb is not None
+            else instance.storage_quota_gb
+        )
+        new_gpu = payload.gpu_mode if payload.gpu_mode is not None else instance.gpu_mode
+        new_notes = payload.notes if payload.notes is not None else instance.notes
+
+        self._validate_resource_limits(
+            user=instance.owner,
+            cpu_limit=new_cpu,
+            ram_limit_gb=new_ram,
+            storage_quota_gb=new_storage,
+            gpu_mode=new_gpu,
+        )
+
+        if self.get_mode() == "real" and (instance.gpu_mode == "none") != (new_gpu == "none"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Docker 無法線上切換「無 GPU」與「有 GPU」硬體掛載，請先移除容器後重新建立",
+            )
+
+        if instance.status == "running" and new_gpu != instance.gpu_mode:
+            self.check_gpu_conflict(db, new_gpu, exclude_container_id=instance.id)
+
+        if (
+            self.get_mode() == "real"
+            and self._docker_client
+            and (new_cpu != instance.cpu_limit or new_ram != instance.ram_limit_gb)
+        ):
+            try:
+                c = self._docker_client.containers.get(instance.container_id)
+                c.update(
+                    nano_cpus=int(new_cpu * 1_000_000_000),
+                    mem_limit=f"{new_ram}g",
+                    memswap_limit=f"{new_ram * 2}g",
+                )
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=500, detail=f"Docker 更新容器資源上限失敗：{exc}"
+                ) from exc
+
+        instance.cpu_limit = new_cpu
+        instance.ram_limit_gb = new_ram
+        instance.storage_quota_gb = new_storage
+        instance.gpu_mode = new_gpu
+        instance.notes = new_notes
         db.commit()
         db.refresh(instance)
         return instance

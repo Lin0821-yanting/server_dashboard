@@ -3,6 +3,7 @@ import { Cpu, Plus, RefreshCw, X } from "lucide-react";
 import { api } from "../api/client";
 import { ContainerCard } from "../components/ContainerCard";
 import { CreateContainerModal } from "../components/CreateContainerModal";
+import { EditContainerModal } from "../components/EditContainerModal";
 import { WorkspaceDiskBanner } from "../components/WorkspaceDiskBanner";
 import type {
   ContainerItem,
@@ -20,6 +21,7 @@ export function AdminContainersPage() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [editingContainer, setEditingContainer] = useState<ContainerItem | null>(null);
   const [logsModal, setLogsModal] = useState<{ name: string; logs: string } | null>(null);
 
   const loadAll = async (refreshStorage = false) => {
@@ -134,6 +136,7 @@ export function AdminContainersPage() {
               onStop={(id) => void handleAction(id, "stop")}
               onRestart={(id) => void handleAction(id, "restart")}
               onViewLogs={(id) => void handleLogs(id)}
+              onEdit={(item) => setEditingContainer(item)}
               onDelete={(id) => void handleAction(id, "delete")}
             />
           ))}
@@ -147,6 +150,18 @@ export function AdminContainersPage() {
           onClose={() => setShowCreate(false)}
           onSubmit={async (payload) => {
             await api.createContainer(payload);
+            await loadAll();
+          }}
+        />
+      )}
+
+      {editingContainer && (
+        <EditContainerModal
+          container={editingContainer}
+          owner={users.find((u) => u.id === editingContainer.user_id)}
+          onClose={() => setEditingContainer(null)}
+          onSubmit={async (payload) => {
+            await api.updateContainer(editingContainer.id, payload);
             await loadAll();
           }}
         />

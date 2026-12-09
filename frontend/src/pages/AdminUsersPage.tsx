@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Plus, Trash2, Users } from "lucide-react";
+import { Pencil, Plus, Trash2, Users, X } from "lucide-react";
 import { api } from "../api/client";
 import { WorkspaceDiskBanner } from "../components/WorkspaceDiskBanner";
 import type { StorageSummaryOut, UserSummary } from "../types";
@@ -21,6 +21,19 @@ export function AdminUsersPage() {
   const [maxRam, setMaxRam] = useState(32);
   const [maxStorage, setMaxStorage] = useState(100);
   const [allowGpu, setAllowGpu] = useState(true);
+
+  const [editingUser, setEditingUser] = useState<UserSummary | null>(null);
+  const [editDisplayName, setEditDisplayName] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editPassword, setEditPassword] = useState("");
+  const [editRole, setEditRole] = useState<"user" | "admin">("user");
+  const [editMaxCpu, setEditMaxCpu] = useState(8);
+  const [editMaxRam, setEditMaxRam] = useState(32);
+  const [editMaxStorage, setEditMaxStorage] = useState(100);
+  const [editAllowGpu, setEditAllowGpu] = useState(true);
+  const [editIsActive, setEditIsActive] = useState(true);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const load = async (refreshStorage = false) => {
     if (refreshStorage) {
@@ -80,6 +93,46 @@ export function AdminUsersPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "更新狀態失敗");
+    }
+  };
+
+  const openEditModal = (u: UserSummary) => {
+    setEditingUser(u);
+    setEditDisplayName(u.display_name);
+    setEditEmail(u.email);
+    setEditPassword("");
+    setEditRole(u.role);
+    setEditMaxCpu(u.max_cpu_cores);
+    setEditMaxRam(u.max_ram_gb);
+    setEditMaxStorage(u.max_storage_gb);
+    setEditAllowGpu(u.allow_gpu);
+    setEditIsActive(u.is_active);
+    setEditError(null);
+  };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    setEditError(null);
+    setEditSaving(true);
+    try {
+      await api.updateUser(editingUser.id, {
+        display_name: editDisplayName,
+        email: editEmail,
+        role: editRole,
+        max_cpu_cores: editMaxCpu,
+        max_ram_gb: editMaxRam,
+        max_storage_gb: editMaxStorage,
+        allow_gpu: editAllowGpu,
+        is_active: editIsActive,
+        ...(editPassword.trim() ? { password: editPassword.trim() } : {}),
+      });
+      setEditingUser(null);
+      await load();
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : "更新使用者配額失敗");
+    } finally {
+      setEditSaving(false);
     }
   };
 
@@ -333,13 +386,24 @@ export function AdminUsersPage() {
                       </button>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <button
-                        onClick={() => void handleDelete(u)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs text-rose-300 hover:bg-rose-500/20 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        刪除
-                      </button>
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(u)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs text-indigo-300 hover:bg-indigo-500/20 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          編輯配額
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDelete(u)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          刪除
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -348,6 +412,165 @@ export function AdminUsersPage() {
           </tbody>
         </table>
       </div>
+
+      {editingUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="w-full max-w-xl rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800">
+              <div>
+                <h3 className="text-lg font-semibold text-slate-100">
+                  編輯使用者與資源配額 — @{editingUser.username}
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  目前磁碟用量：{editingUser.storage_used_gb} / {editingUser.max_storage_gb} GB
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingUser(null)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleEditSubmit} className="p-6 space-y-4">
+              {editError && (
+                <div className="rounded-lg bg-rose-500/15 border border-rose-500/30 px-4 py-2.5 text-sm text-rose-300">
+                  {editError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">顯示名稱</label>
+                  <input
+                    type="text"
+                    required
+                    value={editDisplayName}
+                    onChange={(e) => setEditDisplayName(e.target.value)}
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Email</label>
+                  <input
+                    type="email"
+                    value={editEmail}
+                    onChange={(e) => setEditEmail(e.target.value)}
+                    placeholder="選填"
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">
+                    重設登入密碼（留空代表不變更）
+                  </label>
+                  <input
+                    type="password"
+                    minLength={6}
+                    value={editPassword}
+                    onChange={(e) => setEditPassword(e.target.value)}
+                    placeholder="至少 6 碼"
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">角色權限</label>
+                  <select
+                    value={editRole}
+                    onChange={(e) => setEditRole(e.target.value as "user" | "admin")}
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100"
+                  >
+                    <option value="user">一般使用者（同學）</option>
+                    <option value="admin">管理者</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">CPU 上限 (Cores)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={1}
+                    max={28}
+                    required
+                    value={editMaxCpu}
+                    onChange={(e) => setEditMaxCpu(Number(e.target.value))}
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">RAM 上限 (GB)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={256}
+                    required
+                    value={editMaxRam}
+                    onChange={(e) => setEditMaxRam(Number(e.target.value))}
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">儲存空間上限 (GB)</label>
+                  <input
+                    type="number"
+                    min={10}
+                    max={5000}
+                    required
+                    value={editMaxStorage}
+                    onChange={(e) => setEditMaxStorage(Number(e.target.value))}
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-6 pt-1">
+                <label className="flex items-center gap-2 text-sm text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editAllowGpu}
+                    onChange={(e) => setEditAllowGpu(e.target.checked)}
+                  />
+                  授權使用 RTX 4500 GPU
+                </label>
+                <label className="flex items-center gap-2 text-sm text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editIsActive}
+                    onChange={(e) => setEditIsActive(e.target.checked)}
+                  />
+                  帳號啟用中
+                </label>
+              </div>
+
+              <p className="text-[11px] text-slate-500">
+                調整帳號配額後會立即套用於新容器檢查；若同學已有運行中容器需要同步擴增 CPU / RAM / 空間，請接著至「全域容器與資源分配」點擊容器卡片的「調整資源」。
+              </p>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingUser(null)}
+                  className="px-4 py-2 rounded-lg text-sm bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  disabled={editSaving}
+                  className="px-4 py-2 rounded-lg text-sm font-medium bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white cursor-pointer"
+                >
+                  {editSaving ? "儲存中..." : "儲存變更"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

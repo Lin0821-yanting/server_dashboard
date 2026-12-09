@@ -124,6 +124,14 @@ class ContainerCreate(BaseModel):
     notes: str = ""
 
 
+class ContainerUpdate(BaseModel):
+    cpu_limit: float | None = Field(default=None, ge=0.5, le=64.0)
+    ram_limit_gb: int | None = Field(default=None, ge=1, le=512)
+    storage_quota_gb: int | None = Field(default=None, ge=5, le=10000)
+    gpu_mode: Literal["none", "shared", "exclusive"] | None = None
+    notes: str | None = None
+
+
 class ContainerConnectionInfo(BaseModel):
     ssh_command: str | None = None
     ssh_password: str = ""
