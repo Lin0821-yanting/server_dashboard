@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, AlertTriangle, CheckCircle2, Flame, LineChart, Monitor, RefreshCw } from "lucide-react";
+import { Activity, AlertTriangle, CheckCircle2, Flame, LayoutGrid, LineChart, Monitor, RefreshCw } from "lucide-react";
 import { api, createMonitorWebSocket, getStoredToken } from "../api/client";
 import { ResourceCharts } from "../components/ResourceCharts";
 import { TelemetryCharts } from "../components/TelemetryCharts";
@@ -19,6 +19,18 @@ const STATE_BADGE = {
     icon: Flame,
   },
 };
+
+type DashboardViewMode = "cards" | "charts";
+
+const DASHBOARD_VIEW_STORAGE_KEY = "labws_dashboard_view_mode";
+
+function loadSavedViewMode(): DashboardViewMode {
+  try {
+    return window.localStorage.getItem(DASHBOARD_VIEW_STORAGE_KEY) === "charts" ? "charts" : "cards";
+  } catch {
+    return "cards";
+  }
+}
 
 function snapToMetricPoint(snap: WorkstationStatus): MetricPoint {
   const gpu = snap.gpus[0];
@@ -44,9 +56,19 @@ export function DashboardPage() {
   const [gpuHistory, setGpuHistory] = useState<number[]>([]);
   const [livePoints, setLivePoints] = useState<MetricPoint[]>([]);
   const [historyPoints, setHistoryPoints] = useState<MetricPoint[]>([]);
+  const [viewMode, setViewMode] = useState<DashboardViewMode>(loadSavedViewMode);
   const [chartRange, setChartRange] = useState<HistoryRange>("live");
   const [historyLoading, setHistoryLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleViewModeChange = (mode: DashboardViewMode) => {
+    setViewMode(mode);
+    try {
+      window.localStorage.setItem(DASHBOARD_VIEW_STORAGE_KEY, mode);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const pushSnapshot = useCallback((snap: WorkstationStatus) => {
     setStatus(snap);
@@ -69,13 +91,13 @@ export function DashboardPage() {
   }, []);
 
   useEffect(() => {
-    if (chartRange === "live") return;
+    if (viewMode !== "charts" || chartRange === "live") return;
     void loadHistory(chartRange);
     const timer = window.setInterval(() => {
       void loadHistory(chartRange);
     }, 30000);
     return () => window.clearInterval(timer);
-  }, [chartRange, loadHistory]);
+  }, [viewMode, chartRange, loadHistory]);
 
   useEffect(() => {
     let active = true;
@@ -157,68 +179,100 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {/* Live Resource Cards */}
-      <ResourceCharts status={status} cpuHistory={cpuHistory} gpuHistory={gpuHistory} />
-
-      {/* Interactive Time-Series Charts */}
+      {/* Resource Overview / Detailed Time-Series View */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <LineChart className="w-5 h-5 text-indigo-400" />
-            <h3 className="text-base font-semibold text-slate-100">
-              資源使用趨勢圖表
-            </h3>
+          <div className="flex flex-wrap items-center gap-3">
+            <div
+              className="inline-flex items-center rounded-lg border border-slate-800 bg-slate-900/90 p-1"
+              role="group"
+              aria-label="資源展示模式切換"
+            >
+              <button
+                type="button"
+                onClick={() => handleViewModeChange("cards")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                  viewMode === "cards"
+                    ? "bg-indigo-600 text-white shadow-sm"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                卡片總覽
+              </button>
+              <button
+                type="button"
+                onClick={() => handleViewModeChange("charts")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                  viewMode === "charts"
+                    ? "bg-indigo-600 text-white shadow-sm"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <LineChart className="w-3.5 h-3.5" />
+                詳細趨勢圖表
+              </button>
+            </div>
+
             <span className="text-xs text-slate-400">
-              {chartRange === "live"
-                ? "（每 2 秒即時更新）"
-                : "（後端每 30 秒採樣記錄，支援滑鼠懸停檢視數值）"}
+              {viewMode === "cards"
+                ? "精簡即時總覽（每 2 秒更新）"
+                : chartRange === "live"
+                ? "即時細節走勢（每 2 秒更新，支援懸停檢視數值）"
+                : "歷史資源趨勢（後端每 30 秒採樣記錄，支援懸停檢視數值）"}
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { id: "live", label: "即時 (Live)" },
-                { id: "1h", label: "最近 1 小時" },
-                { id: "6h", label: "最近 6 小時" },
-                { id: "24h", label: "當日 (24h)" },
-                { id: "7d", label: "最近 7 天" },
-              ] as { id: HistoryRange; label: string }[]
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setChartRange(opt.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                  chartRange === opt.id
-                    ? "bg-indigo-600 text-white"
-                    : "bg-slate-800/80 text-slate-300 hover:bg-slate-700"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+          {viewMode === "charts" && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: "live", label: "即時 (Live)" },
+                  { id: "1h", label: "最近 1 小時" },
+                  { id: "6h", label: "最近 6 小時" },
+                  { id: "24h", label: "當日 (24h)" },
+                  { id: "7d", label: "最近 7 天" },
+                ] as { id: HistoryRange; label: string }[]
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setChartRange(opt.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                    chartRange === opt.id
+                      ? "bg-indigo-600 text-white"
+                      : "bg-slate-800/80 text-slate-300 hover:bg-slate-700"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
 
-            {chartRange !== "live" && (
-              <button
-                type="button"
-                disabled={historyLoading}
-                onClick={() => void loadHistory(chartRange)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-50 cursor-pointer"
-              >
-                <RefreshCw className={`w-3 h-3 ${historyLoading ? "animate-spin" : ""}`} />
-                更新
-              </button>
-            )}
-          </div>
+              {chartRange !== "live" && (
+                <button
+                  type="button"
+                  disabled={historyLoading}
+                  onClick={() => void loadHistory(chartRange)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-50 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3 h-3 ${historyLoading ? "animate-spin" : ""}`} />
+                  更新
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
-        <TelemetryCharts
-          points={chartRange === "live" ? livePoints : historyPoints}
-          vramTotalMb={primaryGpu?.vram_total_mb ?? 32768}
-          gpuName={primaryGpu?.name ?? "GPU"}
-          showDateOnAxis={chartRange === "24h" || chartRange === "7d"}
-        />
+        {viewMode === "cards" ? (
+          <ResourceCharts status={status} cpuHistory={cpuHistory} gpuHistory={gpuHistory} />
+        ) : (
+          <TelemetryCharts
+            points={chartRange === "live" ? livePoints : historyPoints}
+            vramTotalMb={primaryGpu?.vram_total_mb ?? 32768}
+            gpuName={primaryGpu?.name ?? "GPU"}
+            showDateOnAxis={chartRange === "24h" || chartRange === "7d"}
+          />
+        )}
       </div>
 
       {/* GPU Processes & Active Containers */}
