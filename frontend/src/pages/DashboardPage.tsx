@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
-import { Activity, AlertTriangle, CheckCircle2, Flame, Monitor, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Activity, AlertTriangle, CheckCircle2, Flame, LineChart, Monitor, RefreshCw } from "lucide-react";
 import { api, createMonitorWebSocket, getStoredToken } from "../api/client";
 import { ResourceCharts } from "../components/ResourceCharts";
-import type { WorkstationStatus } from "../types";
+import { TelemetryCharts } from "../components/TelemetryCharts";
+import type { HistoryRange, MetricPoint, WorkstationStatus } from "../types";
 
 const STATE_BADGE = {
   idle: {
@@ -19,18 +20,62 @@ const STATE_BADGE = {
   },
 };
 
+function snapToMetricPoint(snap: WorkstationStatus): MetricPoint {
+  const gpu = snap.gpus[0];
+  const vramUsed = gpu?.vram_used_mb ?? 0;
+  const vramTotal = gpu?.vram_total_mb ?? 0;
+  return {
+    timestamp: snap.timestamp,
+    cpu_percent: snap.cpu.usage_percent,
+    ram_used_gb: snap.memory.used_gb,
+    ram_total_gb: snap.memory.total_gb,
+    ram_percent: snap.memory.usage_percent,
+    gpu_util_percent: gpu?.utilization_percent ?? 0,
+    gpu_vram_used_mb: vramUsed,
+    gpu_vram_free_mb: Math.max(0, vramTotal - vramUsed),
+    gpu_vram_total_mb: vramTotal,
+    gpu_temp_c: gpu?.temperature_c ?? null,
+  };
+}
+
 export function DashboardPage() {
   const [status, setStatus] = useState<WorkstationStatus | null>(null);
   const [cpuHistory, setCpuHistory] = useState<number[]>([]);
   const [gpuHistory, setGpuHistory] = useState<number[]>([]);
+  const [livePoints, setLivePoints] = useState<MetricPoint[]>([]);
+  const [historyPoints, setHistoryPoints] = useState<MetricPoint[]>([]);
+  const [chartRange, setChartRange] = useState<HistoryRange>("live");
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const pushSnapshot = (snap: WorkstationStatus) => {
+  const pushSnapshot = useCallback((snap: WorkstationStatus) => {
     setStatus(snap);
     setCpuHistory((prev) => [...prev.slice(-29), snap.cpu.usage_percent]);
     const gpuUtil = snap.gpus[0]?.utilization_percent ?? 0;
     setGpuHistory((prev) => [...prev.slice(-29), gpuUtil]);
-  };
+    setLivePoints((prev) => [...prev.slice(-89), snapToMetricPoint(snap)]);
+  }, []);
+
+  const loadHistory = useCallback(async (range: "1h" | "6h" | "24h" | "7d") => {
+    setHistoryLoading(true);
+    try {
+      const res = await api.getMonitorHistory(range);
+      setHistoryPoints(res.points);
+    } catch {
+      // keep existing points on transient fetch error
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (chartRange === "live") return;
+    void loadHistory(chartRange);
+    const timer = window.setInterval(() => {
+      void loadHistory(chartRange);
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [chartRange, loadHistory]);
 
   useEffect(() => {
     let active = true;
@@ -64,7 +109,7 @@ export function DashboardPage() {
       ws?.close();
       window.clearInterval(fallbackInterval);
     };
-  }, []);
+  }, [pushSnapshot]);
 
   if (error) {
     return (
@@ -114,6 +159,67 @@ export function DashboardPage() {
 
       {/* Live Resource Cards */}
       <ResourceCharts status={status} cpuHistory={cpuHistory} gpuHistory={gpuHistory} />
+
+      {/* Interactive Time-Series Charts */}
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <LineChart className="w-5 h-5 text-indigo-400" />
+            <h3 className="text-base font-semibold text-slate-100">
+              資源使用趨勢圖表
+            </h3>
+            <span className="text-xs text-slate-400">
+              {chartRange === "live"
+                ? "（每 2 秒即時更新）"
+                : "（後端每 30 秒採樣記錄，支援滑鼠懸停檢視數值）"}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: "live", label: "即時 (Live)" },
+                { id: "1h", label: "最近 1 小時" },
+                { id: "6h", label: "最近 6 小時" },
+                { id: "24h", label: "當日 (24h)" },
+                { id: "7d", label: "最近 7 天" },
+              ] as { id: HistoryRange; label: string }[]
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setChartRange(opt.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  chartRange === opt.id
+                    ? "bg-indigo-600 text-white"
+                    : "bg-slate-800/80 text-slate-300 hover:bg-slate-700"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+
+            {chartRange !== "live" && (
+              <button
+                type="button"
+                disabled={historyLoading}
+                onClick={() => void loadHistory(chartRange)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className={`w-3 h-3 ${historyLoading ? "animate-spin" : ""}`} />
+                更新
+              </button>
+            )}
+          </div>
+        </div>
+
+        <TelemetryCharts
+          points={chartRange === "live" ? livePoints : historyPoints}
+          vramTotalMb={primaryGpu?.vram_total_mb ?? 32768}
+          gpuName={primaryGpu?.name ?? "GPU"}
+          showDateOnAxis={chartRange === "24h" || chartRange === "7d"}
+        />
+      </div>
 
       {/* GPU Processes & Active Containers */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

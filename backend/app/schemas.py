@@ -240,6 +240,26 @@ class WorkstationStatus(BaseModel):
     timestamp: datetime
 
 
+class MetricPointOut(BaseModel):
+    timestamp: datetime
+    cpu_percent: float
+    ram_used_gb: float
+    ram_total_gb: float
+    ram_percent: float
+    gpu_util_percent: float
+    gpu_vram_used_mb: int
+    gpu_vram_free_mb: int
+    gpu_vram_total_mb: int
+    gpu_temp_c: float | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class MetricHistoryOut(BaseModel):
+    range: Literal["1h", "6h", "24h", "7d"]
+    points: list[MetricPointOut]
+
+
 # --- Storage ---
 class UserStorageItem(BaseModel):
     user_id: int
