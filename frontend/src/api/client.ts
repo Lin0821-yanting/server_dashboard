@@ -6,6 +6,7 @@ import type {
   ImageHostSummary,
   ImageSyncResult,
   ImageTemplate,
+  MetricHistoryOut,
   StorageSummaryOut,
   TokenResponse,
   UserSummary,
@@ -67,6 +68,8 @@ export const api = {
     }),
 
   getMonitorStatus: () => request<WorkstationStatus>("/api/monitor/status"),
+  getMonitorHistory: (range: "1h" | "6h" | "24h" | "7d" = "24h") =>
+    request<MetricHistoryOut>(`/api/monitor/history?range=${range}`),
   getStorageSummary: (refresh = false) =>
     request<StorageSummaryOut>(`/api/monitor/storage?refresh=${refresh}`),
 

@@ -211,3 +211,32 @@ def test_audit_logs_paged_and_user_filter(client):
     assert by_action.status_code == 200
     assert by_action.json()["total"] == 1
 
+
+def test_monitor_record_sample_and_history(client):
+    from app.database import SessionLocal
+    from app.services.monitor import resource_monitor
+
+    admin_token = login_token(client, "admin", "admin123")
+
+    db = SessionLocal()
+    try:
+        s1 = resource_monitor.record_sample(db)
+        s2 = resource_monitor.record_sample(db)
+        assert s1.id != s2.id
+    finally:
+        db.close()
+
+    hist_resp = client.get(
+        "/api/monitor/history?range=1h",
+        headers=auth_headers(admin_token),
+    )
+    assert hist_resp.status_code == 200
+    data = hist_resp.json()
+    assert data["range"] == "1h"
+    assert len(data["points"]) >= 2
+    pt = data["points"][-1]
+    assert "gpu_vram_used_mb" in pt
+    assert "gpu_vram_free_mb" in pt
+    assert "gpu_util_percent" in pt
+    assert "cpu_percent" in pt
+

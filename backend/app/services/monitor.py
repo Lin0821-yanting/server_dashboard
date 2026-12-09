@@ -1,11 +1,11 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import math
 import time
 import psutil
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..models import ContainerInstance
+from ..models import ContainerInstance, MetricSample
 from ..schemas import (
     ActiveContainerBrief,
     CpuStatus,
@@ -13,6 +13,8 @@ from ..schemas import (
     GpuProcessInfo,
     GpuStatus,
     MemoryStatus,
+    MetricHistoryOut,
+    MetricPointOut,
     WorkstationStatus,
 )
 from .container_mgr import container_manager
@@ -277,6 +279,71 @@ class ResourceMonitor:
             total_containers_count=total_containers,
             active_containers=active_briefs,
             timestamp=datetime.now(timezone.utc),
+        )
+
+    def record_sample(self, db: Session) -> MetricSample:
+        snap = self.collect(db)
+        gpu = snap.gpus[0] if snap.gpus else None
+        vram_used = gpu.vram_used_mb if gpu else 0
+        vram_total = gpu.vram_total_mb if gpu else 0
+        vram_free = max(0, vram_total - vram_used)
+
+        sample = MetricSample(
+            timestamp=snap.timestamp,
+            cpu_percent=snap.cpu.usage_percent,
+            ram_used_gb=snap.memory.used_gb,
+            ram_total_gb=snap.memory.total_gb,
+            ram_percent=snap.memory.usage_percent,
+            gpu_util_percent=gpu.utilization_percent if gpu else 0.0,
+            gpu_vram_used_mb=vram_used,
+            gpu_vram_free_mb=vram_free,
+            gpu_vram_total_mb=vram_total,
+            gpu_temp_c=gpu.temperature_c if gpu else None,
+        )
+        db.add(sample)
+        cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+        db.query(MetricSample).filter(MetricSample.timestamp < cutoff).delete(
+            synchronize_session=False
+        )
+        db.commit()
+        db.refresh(sample)
+        return sample
+
+    def get_history(self, db: Session, range_key: str = "24h") -> MetricHistoryOut:
+        deltas = {
+            "1h": timedelta(hours=1),
+            "6h": timedelta(hours=6),
+            "24h": timedelta(hours=24),
+            "7d": timedelta(days=7),
+        }
+        valid_key = range_key if range_key in deltas else "24h"
+        since = datetime.now(timezone.utc) - deltas[valid_key]
+
+        rows = (
+            db.query(MetricSample)
+            .filter(MetricSample.timestamp >= since)
+            .order_by(MetricSample.timestamp.asc())
+            .all()
+        )
+
+        # Downsample uniformly if over 180 points to keep charts crisp and fast
+        max_points = 180
+        if len(rows) > max_points:
+            step = len(rows) / max_points
+            sampled = [rows[int(i * step)] for i in range(max_points - 1)]
+            sampled.append(rows[-1])
+            rows = sampled
+
+        points: list[MetricPointOut] = []
+        for r in rows:
+            pt = MetricPointOut.model_validate(r)
+            if pt.timestamp.tzinfo is None:
+                pt.timestamp = pt.timestamp.replace(tzinfo=timezone.utc)
+            points.append(pt)
+
+        return MetricHistoryOut(
+            range=valid_key,  # type: ignore[arg-type]
+            points=points,
         )
 
 

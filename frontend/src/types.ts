@@ -191,6 +191,26 @@ export interface StorageSummaryOut {
   users: UserStorageItem[];
 }
 
+export type HistoryRange = "live" | "1h" | "6h" | "24h" | "7d";
+
+export interface MetricPoint {
+  timestamp: string;
+  cpu_percent: number;
+  ram_used_gb: number;
+  ram_total_gb: number;
+  ram_percent: number;
+  gpu_util_percent: number;
+  gpu_vram_used_mb: number;
+  gpu_vram_free_mb: number;
+  gpu_vram_total_mb: number;
+  gpu_temp_c: number | null;
+}
+
+export interface MetricHistoryOut {
+  range: "1h" | "6h" | "24h" | "7d";
+  points: MetricPoint[];
+}
+
 export interface AuditLogItem {
   id: number;
   actor_id: number | null;

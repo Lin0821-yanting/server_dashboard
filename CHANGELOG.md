@@ -2,6 +2,12 @@
 
 本專案採用 [Semantic Versioning (SemVer)](https://semver.org/) 語意化版本規範。
 
+## [0.4.0] - 2026-12-09
+### Added
+- 即時狀態儀表板新增互動式時間序列趨勢圖表（`TelemetryCharts`）：
+  - 後端新增 `MetricSample` 資料表與每 30 秒自動採樣任務（自動保留最近 7 天資料）及 `GET /api/monitor/history` API（支援 `1h`、`6h`、`24h`、`7d` 查詢與自動降採樣）。
+  - 儀表板提供 **GPU 顯存已用（MiB）**、**GPU 顯存剩餘（MiB）**、**GPU 運算使用率 & 溫度（% / °C）** 以及 **CPU & RAM 使用率（%）** 四張互動式折線／面積圖，支援 **即時（Live 2s）** 與 **1h / 6h / 24h / 7d 歷史模式**切換及滑鼠懸停檢視精確數值。
+
 ## [0.3.2] - 2026-12-08
 ### Added
 - 系統稽核日誌（`AdminAuditPage`）新增後端分頁與快速篩選功能：

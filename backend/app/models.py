@@ -95,3 +95,19 @@ class AuditLog(Base):
     target: Mapped[str] = mapped_column(String(128), nullable=False)
     detail: Mapped[str] = mapped_column(Text, default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class MetricSample(Base):
+    __tablename__ = "metric_samples"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True, nullable=False)
+    cpu_percent: Mapped[float] = mapped_column(Float, nullable=False)
+    ram_used_gb: Mapped[float] = mapped_column(Float, nullable=False)
+    ram_total_gb: Mapped[float] = mapped_column(Float, nullable=False)
+    ram_percent: Mapped[float] = mapped_column(Float, nullable=False)
+    gpu_util_percent: Mapped[float] = mapped_column(Float, nullable=False)
+    gpu_vram_used_mb: Mapped[int] = mapped_column(Integer, nullable=False)
+    gpu_vram_free_mb: Mapped[int] = mapped_column(Integer, nullable=False)
+    gpu_vram_total_mb: Mapped[int] = mapped_column(Integer, nullable=False)
+    gpu_temp_c: Mapped[float | None] = mapped_column(Float, nullable=True)

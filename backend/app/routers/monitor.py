@@ -1,11 +1,12 @@
 import asyncio
+from typing import Literal
 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_user, get_current_user_ws
 from ..database import SessionLocal, get_db
 from ..models import User
-from ..schemas import StorageSummaryOut, WorkstationStatus
+from ..schemas import MetricHistoryOut, StorageSummaryOut, WorkstationStatus
 from ..services.monitor import resource_monitor
 from ..services.storage import storage_service
 
@@ -18,6 +19,15 @@ def get_status(
     db: Session = Depends(get_db),
 ):
     return resource_monitor.collect(db)
+
+
+@router.get("/history", response_model=MetricHistoryOut)
+def get_history(
+    range: Literal["1h", "6h", "24h", "7d"] = Query(default="24h"),
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return resource_monitor.get_history(db, range_key=range)
 
 
 @router.get("/storage", response_model=StorageSummaryOut)

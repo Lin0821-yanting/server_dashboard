@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,6 +11,7 @@ from .database import Base, SessionLocal, engine
 from .models import ImageTemplate, User
 from .routers import audit, auth, containers, images, monitor, users
 from .services.container_mgr import container_manager
+from .services.monitor import resource_monitor
 
 PRESET_IMAGES = [
     {
@@ -81,6 +83,19 @@ def ensure_schema_migrations() -> None:
                 conn.execute(text("ALTER TABLE image_templates ADD COLUMN size_gb FLOAT"))
 
 
+async def _telemetry_sampler_loop() -> None:
+    while True:
+        try:
+            db = SessionLocal()
+            try:
+                resource_monitor.record_sample(db)
+            finally:
+                db.close()
+        except Exception:
+            pass
+        await asyncio.sleep(30.0)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
@@ -90,14 +105,22 @@ async def lifespan(_: FastAPI):
         seed_initial_data(db)
     finally:
         db.close()
-    yield
+    sampler_task = asyncio.create_task(_telemetry_sampler_loop())
+    try:
+        yield
+    finally:
+        sampler_task.cancel()
+        try:
+            await sampler_task
+        except asyncio.CancelledError:
+            pass
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title=settings.app_name,
-        version="0.3.2",
+        version="0.4.0",
         description="實驗室工作站資源監控與 Docker/GPU 容器管理平台",
         lifespan=lifespan,
     )
