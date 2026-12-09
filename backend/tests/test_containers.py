@@ -184,3 +184,70 @@ def test_startup_command_has_valid_shell_syntax():
     )
     assert "& &&" not in cmd
     assert "tail -f /tmp/lab-init.log" in cmd
+
+
+def test_update_user_and_container_quotas(client):
+    admin_token = login_token(client, "admin", "admin123")
+    alice_id = _create_student(client, admin_token, "alice", allow_gpu=True)
+    image_id = client.get("/api/images", headers=auth_headers(admin_token)).json()[0]["id"]
+
+    created = client.post(
+        "/api/containers",
+        headers=auth_headers(admin_token),
+        json={
+            "name": "alice-scale",
+            "user_id": alice_id,
+            "image_id": image_id,
+            "cpu_limit": 4.0,
+            "ram_limit_gb": 16,
+            "shm_size_gb": 8,
+            "storage_quota_gb": 50,
+            "gpu_mode": "shared",
+        },
+    )
+    assert created.status_code == 201
+    cid = created.json()["id"]
+
+    # Non-admin user cannot adjust container resources
+    alice_token = login_token(client, "alice", "password123")
+    forbidden = client.patch(
+        f"/api/containers/{cid}",
+        headers=auth_headers(alice_token),
+        json={"cpu_limit": 6.0},
+    )
+    assert forbidden.status_code == 403
+
+    # Scaling container beyond user's current quota (8 CPU / 100 GB) fails
+    too_high = client.patch(
+        f"/api/containers/{cid}",
+        headers=auth_headers(admin_token),
+        json={"cpu_limit": 12.0, "storage_quota_gb": 200},
+    )
+    assert too_high.status_code == 400
+
+    # Admin increases Alice's account quota first, then scales the existing container
+    u_patch = client.patch(
+        f"/api/users/{alice_id}",
+        headers=auth_headers(admin_token),
+        json={"max_cpu_cores": 16.0, "max_ram_gb": 48, "max_storage_gb": 300},
+    )
+    assert u_patch.status_code == 200
+
+    c_patch = client.patch(
+        f"/api/containers/{cid}",
+        headers=auth_headers(admin_token),
+        json={
+            "cpu_limit": 12.0,
+            "ram_limit_gb": 32,
+            "storage_quota_gb": 200,
+            "gpu_mode": "exclusive",
+            "notes": "Expanded for VLM training",
+        },
+    )
+    assert c_patch.status_code == 200, c_patch.text
+    updated = c_patch.json()
+    assert updated["cpu_limit"] == 12.0
+    assert updated["ram_limit_gb"] == 32
+    assert updated["storage_quota_gb"] == 200
+    assert updated["gpu_mode"] == "exclusive"
+    assert updated["notes"] == "Expanded for VLM training"

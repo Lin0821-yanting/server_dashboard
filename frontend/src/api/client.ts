@@ -154,6 +154,20 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  updateContainer: (
+    id: number,
+    payload: Partial<{
+      cpu_limit: number;
+      ram_limit_gb: number;
+      storage_quota_gb: number;
+      gpu_mode: GpuMode;
+      notes: string;
+    }>
+  ) =>
+    request<ContainerItem>(`/api/containers/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
   startContainer: (id: number) =>
     request<ContainerItem>(`/api/containers/${id}/start`, { method: "POST" }),
   stopContainer: (id: number) =>

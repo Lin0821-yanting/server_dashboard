@@ -9,6 +9,7 @@ import {
   KeyRound,
   Play,
   RotateCw,
+  SlidersHorizontal,
   Square,
   Terminal,
   Trash2,
@@ -25,6 +26,7 @@ interface ContainerCardProps {
   onStop: (id: number) => void;
   onRestart: (id: number) => void;
   onViewLogs: (id: number) => void;
+  onEdit?: (container: ContainerItem) => void;
   onDelete?: (id: number) => void;
 }
 
@@ -52,6 +54,7 @@ export function ContainerCard({
   onStop,
   onRestart,
   onViewLogs,
+  onEdit,
   onDelete,
 }: ContainerCardProps) {
   const [copiedSsh, setCopiedSsh] = useState(false);
@@ -305,6 +308,16 @@ export function ContainerCard({
             <FileText className="w-3.5 h-3.5" />
             日誌
           </button>
+          {onEdit && (
+            <button
+              disabled={busy}
+              onClick={() => onEdit(container)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600/20 hover:bg-indigo-600/35 text-indigo-300 border border-indigo-500/30 disabled:opacity-50 cursor-pointer"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              調整資源
+            </button>
+          )}
         </div>
 
         {canDelete && onDelete && (

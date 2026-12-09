@@ -58,14 +58,25 @@ def test_admin_user_crud_and_rbac(client):
     assert pw_resp.status_code == 200
     assert login_token(client, "alice", "newpass456")
 
+    # Admin cannot demote currently logged-in admin account
+    me_id = client.get("/api/auth/me", headers=auth_headers(admin_token)).json()["id"]
+    demote_resp = client.patch(
+        f"/api/users/{me_id}",
+        headers=auth_headers(admin_token),
+        json={"role": "user"},
+    )
+    assert demote_resp.status_code == 400
+
     # Admin updates quota & deletes user
     patch_resp = client.patch(
         f"/api/users/{alice_id}",
         headers=auth_headers(admin_token),
-        json={"max_ram_gb": 48},
+        json={"max_cpu_cores": 12.0, "max_ram_gb": 48, "max_storage_gb": 250},
     )
     assert patch_resp.status_code == 200
+    assert patch_resp.json()["max_cpu_cores"] == 12.0
     assert patch_resp.json()["max_ram_gb"] == 48
+    assert patch_resp.json()["max_storage_gb"] == 250
 
     del_resp = client.delete(f"/api/users/{alice_id}", headers=auth_headers(admin_token))
     assert del_resp.status_code == 204
