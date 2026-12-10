@@ -318,6 +318,7 @@ class ContainerManager:
             "touch /tmp/lab-init.log",
             "exec >/tmp/lab-init.log 2>&1",
             "echo '[LabInit] Starting container services...'",
+            "export PATH=\"$HOME/.local/bin:/usr/local/bin:$PATH\"",
             "mkdir -p /var/run/sshd /workspace",
         ]
         if jupyter_port:
@@ -330,17 +331,6 @@ class ContainerManager:
             )
 
         bg_steps: list[str] = []
-        if jupyter_port:
-            bg_steps.append(
-                "if ! command -v jupyter >/dev/null 2>&1 && command -v pip >/dev/null 2>&1; then "
-                "echo '[LabInit] Installing jupyterlab...'; "
-                "pip install -q jupyterlab >/tmp/jupyter-install.log 2>&1 || true; "
-                "if command -v jupyter >/dev/null 2>&1; then "
-                "nohup jupyter lab --ip=0.0.0.0 --port=8888 --no-browser --allow-root "
-                "--ServerApp.token=\"$JUPYTER_TOKEN\" --ServerApp.allow_origin='*' "
-                "--notebook-dir=/workspace >/tmp/jupyter.log 2>&1 & "
-                "echo '[LabInit] JupyterLab ready on :8888'; fi; fi"
-            )
         if ssh_port:
             bg_steps.append(
                 "if ! command -v sshd >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then "
@@ -354,6 +344,29 @@ class ContainerManager:
                 "sed -i 's/#*PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config; "
                 "/usr/sbin/sshd && echo '[LabInit] sshd ready on :22'; "
                 "else echo '[LabInit] sshd unavailable'; fi"
+            )
+        if jupyter_port:
+            bg_steps.append(
+                "if ! command -v jupyter >/dev/null 2>&1; then "
+                "if ! command -v pip >/dev/null 2>&1 && ! command -v pip3 >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then "
+                "echo '[LabInit] Installing python3-pip for JupyterLab...'; "
+                "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-pip >/dev/null || true; "
+                "fi; "
+                "PIP_BIN=\"\"; "
+                "if command -v pip >/dev/null 2>&1; then PIP_BIN=pip; "
+                "elif command -v pip3 >/dev/null 2>&1; then PIP_BIN=pip3; fi; "
+                "if [ -n \"$PIP_BIN\" ]; then "
+                "echo '[LabInit] Installing jupyterlab...'; "
+                "$PIP_BIN install -q jupyterlab >/tmp/jupyter-install.log 2>&1 || "
+                "$PIP_BIN install --break-system-packages -q jupyterlab >>/tmp/jupyter-install.log 2>&1 || true; "
+                "else echo '[LabInit] pip unavailable (cannot auto-install jupyterlab)'; fi; "
+                "if command -v jupyter >/dev/null 2>&1; then "
+                "nohup jupyter lab --ip=0.0.0.0 --port=8888 --no-browser --allow-root "
+                "--ServerApp.token=\"$JUPYTER_TOKEN\" --ServerApp.allow_origin='*' "
+                "--notebook-dir=/workspace >/tmp/jupyter.log 2>&1 & "
+                "echo '[LabInit] JupyterLab ready on :8888'; "
+                "else echo '[LabInit] JupyterLab install failed (check /tmp/jupyter-install.log)'; fi; "
+                "fi"
             )
         if codeserver_port:
             bg_steps.append(

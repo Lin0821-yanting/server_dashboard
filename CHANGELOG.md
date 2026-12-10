@@ -2,6 +2,12 @@
 
 本專案採用 [Semantic Versioning (SemVer)](https://semver.org/) 語意化版本規範。
 
+## [0.10.2] - 2026-12-10
+### Fixed
+- **修正裸機映像檔（如 `ubuntu:22.04` / `24.04`）啟動時無法自動安裝 JupyterLab 的問題（[container_mgr.py](backend/app/services/container_mgr.py)）**：
+  - 原開機啟動腳本必須先偵測到 `pip` 才會嘗試安裝 `jupyterlab`，導致沒有預裝 `pip` 的基礎系統映像檔（如 `ubuntu:22.04`）直接跳過 Jupyter 安裝、按鈕長時間停留於灰色「啟動中」。
+  - 更新 `build_startup_command`：於背景啟動先起 `sshd` 讓 SSH 最快就緒，接著若缺少 `pip`/`pip3` 會自動透過 `apt-get install python3-pip` 補齊，並加上 `--break-system-packages` 相容備援與 `$HOME/.local/bin:/usr/local/bin` PATH 匯出，同時記錄失敗原因至 `/tmp/jupyter-install.log`。
+
 ## [0.10.1] - 2026-12-10
 ### Added & Fixed
 - **新增映像檔模板「儲存並立即拉取」與頂部下載進度看板（[AdminImagesPage.tsx](frontend/src/pages/AdminImagesPage.tsx)）**：
