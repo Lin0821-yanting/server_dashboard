@@ -20,10 +20,11 @@ def build_user_summary(user: User) -> UserSummary:
     summary.allocated_cpu_cores = round(sum(c.cpu_limit for c in user.containers), 2)
     summary.allocated_ram_gb = sum(c.ram_limit_gb for c in user.containers)
     summary.allocated_storage_gb = sum(c.storage_quota_gb for c in user.containers)
-    summary.must_change_password = (
+    is_default_admin_pw = (
         user.username == settings.default_admin_username
         and verify_password(settings.default_admin_password, user.password_hash)
     )
+    summary.must_change_password = bool(user.must_change_password or is_default_admin_pw)
     return summary
 
 
@@ -59,6 +60,11 @@ def change_password(
     if not verify_password(payload.current_password, current_user.password_hash):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="目前密碼不正確")
     settings = get_settings()
+    if payload.new_password == payload.current_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="新密碼不可與目前密碼相同，請設定新的安全密碼",
+        )
     if (
         current_user.username == settings.default_admin_username
         and payload.new_password == settings.default_admin_password
@@ -68,6 +74,7 @@ def change_password(
             detail="新密碼不可與系統預設密碼相同，請設定安全的新密碼",
         )
     current_user.password_hash = hash_password(payload.new_password)
+    current_user.must_change_password = False
     db.commit()
     record_audit(db, current_user, "CHANGE_PASSWORD", current_user.username, "Password updated")
     return {"message": "密碼已更新"}

@@ -52,6 +52,7 @@ class UserCreate(BaseModel):
     max_ram_gb: int = Field(default=32, ge=1, le=512)
     max_storage_gb: int = Field(default=100, ge=10, le=10000)
     allow_gpu: bool = True
+    must_change_password: bool = True
 
 
 class UserUpdate(BaseModel):
@@ -64,6 +65,7 @@ class UserUpdate(BaseModel):
     max_ram_gb: int | None = Field(default=None, ge=1, le=512)
     max_storage_gb: int | None = Field(default=None, ge=10, le=10000)
     allow_gpu: bool | None = None
+    must_change_password: bool | None = None
 
 
 # --- Images ---

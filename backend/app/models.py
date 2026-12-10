@@ -25,6 +25,7 @@ class User(Base):
     max_ram_gb: Mapped[int] = mapped_column(Integer, default=32, nullable=False)
     max_storage_gb: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
     allow_gpu: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 

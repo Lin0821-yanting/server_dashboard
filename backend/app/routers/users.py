@@ -44,6 +44,7 @@ def create_user(
         max_ram_gb=payload.max_ram_gb,
         max_storage_gb=payload.max_storage_gb,
         allow_gpu=payload.allow_gpu,
+        must_change_password=payload.must_change_password,
     )
     db.add(user)
     db.commit()
@@ -80,6 +81,8 @@ def update_user(
         password = updates.pop("password")
         if password:
             user.password_hash = hash_password(password)
+            if "must_change_password" not in updates and user.id != admin.id:
+                user.must_change_password = True
 
     for key, value in updates.items():
         setattr(user, key, value)
