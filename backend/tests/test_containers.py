@@ -184,6 +184,9 @@ def test_startup_command_has_valid_shell_syntax():
     )
     assert "& &&" not in cmd
     assert "tail -f /tmp/lab-init.log" in cmd
+    assert "python3-pip" in cmd
+    assert "--break-system-packages" in cmd
+    assert "export PATH=\"$HOME/.local/bin:/usr/local/bin:$PATH\"" in cmd
 
 
 def test_update_user_and_container_quotas(client):
