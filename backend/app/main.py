@@ -96,6 +96,19 @@ async def _telemetry_sampler_loop() -> None:
         await asyncio.sleep(30.0)
 
 
+async def _docker_reconcile_loop() -> None:
+    while True:
+        try:
+            db = SessionLocal()
+            try:
+                container_manager.reconcile_containers(db)
+            finally:
+                db.close()
+        except Exception:
+            pass
+        await asyncio.sleep(15.0)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
@@ -106,21 +119,23 @@ async def lifespan(_: FastAPI):
     finally:
         db.close()
     sampler_task = asyncio.create_task(_telemetry_sampler_loop())
+    reconcile_task = asyncio.create_task(_docker_reconcile_loop())
     try:
         yield
     finally:
-        sampler_task.cancel()
-        try:
-            await sampler_task
-        except asyncio.CancelledError:
-            pass
+        for task in (sampler_task, reconcile_task):
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title=settings.app_name,
-        version="0.5.1",
+        version="0.6.0",
         description="實驗室工作站資源監控與 Docker/GPU 容器管理平台",
         lifespan=lifespan,
     )

@@ -64,3 +64,9 @@ pytest tests -v
    docker compose up -d --build
    ```
    平台將透過 Nginx Gateway 對外提供服務於 Port `8080`（`http://<工作站IP>:8080`）。
+
+### 選配：預建極速基礎映像檔（免除每次開機現場 apt-get / curl）
+若希望同學建立的容器秒級就緒、無需於首次開機時才安裝 `openssh-server`、`jupyterlab` 與 `code-server`，可先於工作站建置預裝映像檔並在「映像檔模板管理」新增納管：
+```bash
+docker build -t lab-pytorch:2.7-cuda12.8 -f docker/lab-base.Dockerfile docker
+```

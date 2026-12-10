@@ -11,8 +11,12 @@ export interface UserSummary {
   max_cpu_cores: number;
   max_ram_gb: number;
   max_storage_gb: number;
+  allocated_cpu_cores?: number;
+  allocated_ram_gb?: number;
+  allocated_storage_gb?: number;
   storage_used_gb: number;
   allow_gpu: boolean;
+  must_change_password?: boolean;
   created_at: string;
 }
 
@@ -67,6 +71,10 @@ export interface ContainerConnectionInfo {
   jupyter_token: string;
   workspace_path: string;
   datasets_path: string | null;
+  ssh_ready?: boolean;
+  jupyter_ready?: boolean;
+  codeserver_ready?: boolean;
+  services_ready?: boolean;
 }
 
 export interface ContainerItem {

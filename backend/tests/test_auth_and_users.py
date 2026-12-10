@@ -80,3 +80,28 @@ def test_admin_user_crud_and_rbac(client):
 
     del_resp = client.delete(f"/api/users/{alice_id}", headers=auth_headers(admin_token))
     assert del_resp.status_code == 204
+
+
+def test_default_admin_must_change_password_flag(client):
+    admin_token = login_token(client, "admin", "admin123")
+    me_resp = client.get("/api/auth/me", headers=auth_headers(admin_token))
+    assert me_resp.status_code == 200
+    assert me_resp.json()["must_change_password"] is True
+
+    # Cannot reuse default password as new password
+    reuse_resp = client.post(
+        "/api/auth/password",
+        headers=auth_headers(admin_token),
+        json={"current_password": "admin123", "new_password": "admin123"},
+    )
+    assert reuse_resp.status_code == 400
+
+    # Changing to a strong password clears must_change_password
+    ok_resp = client.post(
+        "/api/auth/password",
+        headers=auth_headers(admin_token),
+        json={"current_password": "admin123", "new_password": "LabAdmin#2026"},
+    )
+    assert ok_resp.status_code == 200
+    me_after = client.get("/api/auth/me", headers=auth_headers(admin_token))
+    assert me_after.json()["must_change_password"] is False

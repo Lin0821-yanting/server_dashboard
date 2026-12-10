@@ -6,7 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import type { ContainerItem, StorageSummaryOut } from "../types";
 
 export function MyEnvironmentsPage() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const [containers, setContainers] = useState<ContainerItem[]>([]);
   const [storage, setStorage] = useState<StorageSummaryOut | null>(null);
   const [loading, setLoading] = useState(true);
@@ -39,6 +39,20 @@ export function MyEnvironmentsPage() {
     void load();
   }, []);
 
+  useEffect(() => {
+    const hasPending = containers.some(
+      (c) => c.status === "restarting" || (c.status === "running" && c.connections.services_ready === false)
+    );
+    if (!hasPending) return;
+    const timer = window.setInterval(() => {
+      void api
+        .listContainers(false)
+        .then((data) => setContainers(data))
+        .catch(() => {});
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [containers]);
+
   const handleAction = async (id: number, action: "start" | "stop" | "restart") => {
     setBusyId(id);
     setError(null);
@@ -68,6 +82,7 @@ export function MyEnvironmentsPage() {
     setPwMsg(null);
     try {
       const res = await api.changePassword(curPw, newPw);
+      await refreshUser();
       setPwMsg(res.message);
       setCurPw("");
       setNewPw("");
