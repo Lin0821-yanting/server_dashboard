@@ -1,7 +1,182 @@
 @import "tailwindcss";
 
+:root,
+[data-theme="slate-dark"] {
+  --color-slate-50: #f8fafc;
+  --color-slate-100: #f1f5f9;
+  --color-slate-200: #e2e8f0;
+  --color-slate-300: #cbd5e1;
+  --color-slate-400: #99a9c4;
+  --color-slate-500: #6e809d;
+  --color-slate-600: #475569;
+  --color-slate-700: #2e3c5a;
+  --color-slate-800: #1b253c;
+  --color-slate-900: #0c1324;
+  --color-slate-950: #040814;
+
+  --app-bg-gradient:
+    radial-gradient(ellipse 80% 50% at 15% -10%, rgba(99, 102, 241, 0.14), transparent 60%),
+    radial-gradient(ellipse 60% 40% at 88% 8%, rgba(14, 165, 233, 0.08), transparent 55%);
+  --card-shadow: 0 8px 24px -12px rgba(2, 6, 23, 0.55);
+
+  --chart-grid: #1e293b;
+  --chart-axis: #334155;
+  --chart-tick: #94a3b8;
+  --chart-tick-muted: #64748b;
+  --chart-dot-stroke: #0c1324;
+}
+
+[data-theme="midnight"] {
+  --color-slate-50: #fafafa;
+  --color-slate-100: #f4f4f5;
+  --color-slate-200: #e4e4e7;
+  --color-slate-300: #d4d4d8;
+  --color-slate-400: #a1a1aa;
+  --color-slate-500: #71717a;
+  --color-slate-600: #52525b;
+  --color-slate-700: #333742;
+  --color-slate-800: #22252d;
+  --color-slate-900: #12141a;
+  --color-slate-950: #07080b;
+
+  --app-bg-gradient:
+    radial-gradient(ellipse 75% 45% at 50% -15%, rgba(56, 189, 248, 0.08), transparent 65%);
+  --card-shadow: 0 10px 28px -14px rgba(0, 0, 0, 0.75);
+
+  --chart-grid: #22252d;
+  --chart-axis: #333742;
+  --chart-tick: #a1a1aa;
+  --chart-tick-muted: #71717a;
+  --chart-dot-stroke: #12141a;
+}
+
+[data-theme="daylight"] {
+  --color-slate-50: #020617;
+  --color-slate-100: #0f172a;
+  --color-slate-200: #1e293b;
+  --color-slate-300: #334155;
+  --color-slate-400: #475569;
+  --color-slate-500: #64748b;
+  --color-slate-600: #64748b;
+  --color-slate-700: #cbd5e1;
+  --color-slate-800: #dce4ef;
+  --color-slate-900: #ffffff;
+  --color-slate-950: #f1f5f9;
+
+  /* Light-mode high-contrast accent overrides */
+  --color-indigo-200: #3730a3;
+  --color-indigo-300: #4338ca;
+  --color-indigo-400: #4f46e5;
+  --color-emerald-200: #065f46;
+  --color-emerald-300: #047857;
+  --color-emerald-400: #059669;
+  --color-amber-200: #92400e;
+  --color-amber-300: #b45309;
+  --color-amber-400: #d97706;
+  --color-rose-200: #9f1239;
+  --color-rose-300: #be123c;
+  --color-rose-400: #e11d48;
+  --color-sky-200: #075985;
+  --color-sky-300: #0369a1;
+  --color-sky-400: #0284c7;
+  --color-violet-200: #5b21b6;
+  --color-violet-300: #6d28d9;
+  --color-violet-400: #7c3aed;
+
+  --app-bg-gradient:
+    radial-gradient(ellipse 80% 50% at 15% -10%, rgba(99, 102, 241, 0.09), transparent 55%),
+    radial-gradient(ellipse 60% 40% at 85% 0%, rgba(14, 165, 233, 0.07), transparent 50%);
+  --card-shadow: 0 2px 10px -3px rgba(15, 23, 42, 0.07), 0 1px 3px 0 rgba(15, 23, 42, 0.04);
+
+  --chart-grid: #e2e8f0;
+  --chart-axis: #cbd5e1;
+  --chart-tick: #475569;
+  --chart-tick-muted: #64748b;
+  --chart-dot-stroke: #ffffff;
+}
+
+[data-theme="warm-paper"] {
+  --color-slate-50: #0c0a09;
+  --color-slate-100: #1c1917;
+  --color-slate-200: #292524;
+  --color-slate-300: #44403c;
+  --color-slate-400: #57534e;
+  --color-slate-500: #78716c;
+  --color-slate-600: #78716c;
+  --color-slate-700: #d3c7b0;
+  --color-slate-800: #e5dcc9;
+  --color-slate-900: #fcfaf4;
+  --color-slate-950: #f3ede0;
+
+  /* Warm light-mode high-contrast accent overrides */
+  --color-indigo-200: #3730a3;
+  --color-indigo-300: #4338ca;
+  --color-indigo-400: #4f46e5;
+  --color-emerald-200: #065f46;
+  --color-emerald-300: #047857;
+  --color-emerald-400: #059669;
+  --color-amber-200: #92400e;
+  --color-amber-300: #b45309;
+  --color-amber-400: #d97706;
+  --color-rose-200: #9f1239;
+  --color-rose-300: #be123c;
+  --color-rose-400: #e11d48;
+  --color-sky-200: #075985;
+  --color-sky-300: #0369a1;
+  --color-sky-400: #0284c7;
+  --color-violet-200: #5b21b6;
+  --color-violet-300: #6d28d9;
+  --color-violet-400: #7c3aed;
+
+  --app-bg-gradient:
+    radial-gradient(ellipse 80% 50% at 20% -10%, rgba(217, 119, 6, 0.08), transparent 55%),
+    radial-gradient(ellipse 60% 45% at 85% 5%, rgba(79, 70, 229, 0.05), transparent 55%);
+  --card-shadow: 0 2px 10px -3px rgba(68, 64, 60, 0.08), 0 1px 3px 0 rgba(68, 64, 60, 0.05);
+
+  --chart-grid: #e5dcc9;
+  --chart-axis: #d3c7b0;
+  --chart-tick: #57534e;
+  --chart-tick-muted: #78716c;
+  --chart-dot-stroke: #fcfaf4;
+}
+
 @layer base {
   body {
     font-family: "Inter", "Noto Sans TC", system-ui, -apple-system, sans-serif;
+    background-color: var(--color-slate-950);
+    background-image: var(--app-bg-gradient);
+    background-attachment: fixed;
+    color: var(--color-slate-100);
+    transition: background-color 0.2s ease, color 0.2s ease;
   }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: color-mix(in oklab, var(--color-slate-700) 75%, transparent);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--color-slate-600);
+  }
+}
+
+.app-card-surface,
+.rounded-xl.border,
+.rounded-2xl.border {
+  box-shadow: var(--card-shadow);
+}
+
+.terminal-surface {
+  background-color: #070b14;
+  color: #6ee7b7;
+  border-color: #1e293b;
 }

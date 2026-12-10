@@ -179,7 +179,7 @@ export function TimeSeriesCard({
                     y1={y}
                     x2={width - padRight}
                     y2={y}
-                    stroke="#1e293b"
+                    stroke="var(--chart-grid)"
                     strokeDasharray="3 3"
                   />
                   <text
@@ -187,7 +187,7 @@ export function TimeSeriesCard({
                     y={y + 3}
                     textAnchor="end"
                     fontSize="10"
-                    fill="#94a3b8"
+                    fill="var(--chart-tick)"
                   >
                     {formatTick(tick)}
                   </text>
@@ -201,7 +201,7 @@ export function TimeSeriesCard({
               y1={padTop + plotH}
               x2={width - padRight}
               y2={padTop + plotH}
-              stroke="#334155"
+              stroke="var(--chart-axis)"
             />
             {xTickIndices.map((idx) => {
               const x = toX(idx);
@@ -212,7 +212,7 @@ export function TimeSeriesCard({
                   y={height - 8}
                   textAnchor={idx === 0 ? "start" : idx === points.length - 1 ? "end" : "middle"}
                   fontSize="10"
-                  fill="#64748b"
+                  fill="var(--chart-tick-muted)"
                 >
                   {formatTimeLabel(points[idx].timestamp, showDateOnAxis)}
                 </text>
@@ -274,7 +274,7 @@ export function TimeSeriesCard({
                   y1={padTop}
                   x2={toX(hoverIdx)}
                   y2={padTop + plotH}
-                  stroke="#64748b"
+                  stroke="var(--chart-tick-muted)"
                   strokeDasharray="3 3"
                 />
                 {series.map((s) => {
@@ -287,7 +287,7 @@ export function TimeSeriesCard({
                       cy={toY(val)}
                       r="4"
                       fill={s.color}
-                      stroke="#0f172a"
+                      stroke="var(--chart-dot-stroke)"
                       strokeWidth="1.5"
                     />
                   );
@@ -416,7 +416,7 @@ export function TelemetryCharts({
           {
             key: "ram",
             label: "RAM (%)",
-            color: "#fbbf24",
+            color: "#f59e0b",
             getValue: (p) => p.ram_percent,
           },
         ]}

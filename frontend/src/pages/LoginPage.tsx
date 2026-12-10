@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Server } from "lucide-react";
+import { ThemeSwitcher } from "../components/ThemeSwitcher";
 import { useAuth } from "../context/AuthContext";
 
 export function LoginPage() {
@@ -23,14 +24,17 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-950 px-4">
-      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/80 p-8 shadow-2xl">
-        <div className="flex flex-col items-center text-center mb-6">
-          <div className="p-3 rounded-xl bg-indigo-600/20 border border-indigo-500/40 text-indigo-400 mb-3">
+    <div className="min-h-screen flex items-center justify-center px-4 py-12 relative">
+      <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
+        <ThemeSwitcher variant="compact" />
+      </div>
+      <div className="w-full max-w-md rounded-2xl border border-slate-800/90 bg-slate-900/85 backdrop-blur-md p-8 shadow-2xl">
+        <div className="flex flex-col items-center text-center mb-7">
+          <div className="p-3.5 rounded-2xl bg-indigo-600/15 border border-indigo-500/35 text-indigo-400 mb-3.5 shadow-sm">
             <Server className="w-7 h-7" />
           </div>
-          <h1 className="text-xl font-bold text-slate-100">LabWorkstation Manager</h1>
-          <p className="text-sm text-slate-400 mt-1">
+          <h1 className="text-xl font-bold tracking-tight text-slate-100">LabWorkstation Manager</h1>
+          <p className="text-sm text-slate-400 mt-1.5">
             實驗室工作站資源監控與開發容器管理平台
           </p>
         </div>
@@ -51,7 +55,7 @@ export function LoginPage() {
               placeholder="請輸入帳號（預設管理員：admin）"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-indigo-500"
+              className="w-full rounded-lg bg-slate-950/80 border border-slate-700 px-3.5 py-2.5 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-shadow"
             />
           </div>
 
@@ -63,7 +67,7 @@ export function LoginPage() {
               placeholder="請輸入密碼"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-sm text-slate-100 focus:outline-none focus:border-indigo-500"
+              className="w-full rounded-lg bg-slate-950/80 border border-slate-700 px-3.5 py-2.5 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-shadow"
             />
           </div>
 

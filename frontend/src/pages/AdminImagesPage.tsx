@@ -468,7 +468,7 @@ export function AdminImagesPage() {
                 className={`p-1.5 rounded-md cursor-pointer ${
                   viewMode === "grid"
                     ? "bg-indigo-600 text-white"
-                    : "text-slate-400 hover:text-white"
+                    : "text-slate-400 hover:text-slate-100"
                 }`}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
@@ -480,7 +480,7 @@ export function AdminImagesPage() {
                 className={`p-1.5 rounded-md cursor-pointer ${
                   viewMode === "list"
                     ? "bg-indigo-600 text-white"
-                    : "text-slate-400 hover:text-white"
+                    : "text-slate-400 hover:text-slate-100"
                 }`}
               >
                 <List className="w-3.5 h-3.5" />
@@ -688,7 +688,7 @@ export function AdminImagesPage() {
               <h3 className="text-base font-semibold text-slate-100">確認刪除映像檔模板</h3>
               <button
                 onClick={() => setDeleteTarget(null)}
-                className="text-slate-400 hover:text-white cursor-pointer"
+                className="text-slate-400 hover:text-slate-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>

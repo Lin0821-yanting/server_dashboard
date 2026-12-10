@@ -67,7 +67,7 @@ export function EditContainerModal({
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-white cursor-pointer"
+            className="text-slate-400 hover:text-slate-100 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>

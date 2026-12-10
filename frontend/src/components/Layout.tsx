@@ -15,6 +15,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { ThemeSwitcher } from "./ThemeSwitcher";
 import { api } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 
@@ -82,7 +83,7 @@ export function Layout({ children }: LayoutProps) {
             type="button"
             onClick={onNavigate}
             aria-label="關閉選單"
-            className="md:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+            className="md:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -127,6 +128,8 @@ export function Layout({ children }: LayoutProps) {
         )}
       </nav>
 
+      <ThemeSwitcher variant="sidebar" />
+
       <div className="shrink-0 p-4 border-t border-slate-800/80 bg-slate-900/40">
         <div className="flex items-center justify-between gap-2 mb-3">
           <div className="min-w-0">
@@ -161,9 +164,9 @@ export function Layout({ children }: LayoutProps) {
   );
 
   return (
-    <div className="min-h-screen flex bg-slate-950 text-slate-100">
+    <div className="min-h-screen flex text-slate-100">
       {/* Desktop Sticky Sidebar */}
-      <aside className="hidden md:flex w-64 shrink-0 sticky top-0 h-screen border-r border-slate-800/80 bg-slate-900/60 flex-col">
+      <aside className="hidden md:flex w-64 shrink-0 sticky top-0 h-screen border-r border-slate-800/80 bg-slate-900/75 backdrop-blur-md flex-col">
         {renderSidebarBody()}
       </aside>
 
@@ -182,7 +185,7 @@ export function Layout({ children }: LayoutProps) {
 
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Mobile Top Navbar */}
-        <header className="md:hidden sticky top-0 z-30 flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-800/80 bg-slate-900/95 backdrop-blur-sm">
+        <header className="md:hidden sticky top-0 z-30 flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-800/80 bg-slate-900/85 backdrop-blur-md">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
@@ -227,7 +230,7 @@ export function Layout({ children }: LayoutProps) {
                   setPwError(null);
                   setShowPwModal(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-600 hover:bg-amber-500 text-white cursor-pointer"
               >
                 <KeyRound className="w-3.5 h-3.5" />
                 立即更換密碼
@@ -250,7 +253,7 @@ export function Layout({ children }: LayoutProps) {
               <button
                 type="button"
                 onClick={() => setShowPwModal(false)}
-                className="text-slate-400 hover:text-white cursor-pointer"
+                className="text-slate-400 hover:text-slate-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
