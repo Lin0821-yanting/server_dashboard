@@ -181,7 +181,52 @@ export function AdminAuditPage() {
         </div>
       )}
 
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 overflow-x-auto">
+      {/* Mobile Audit Log Cards */}
+      <div className="md:hidden space-y-2.5">
+        {loading ? (
+          <div className="rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-8 text-center text-sm text-slate-500">
+            載入中...
+          </div>
+        ) : logs.length === 0 ? (
+          <div className="rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-8 text-center text-sm text-slate-500">
+            沒有符合條件的稽核紀錄
+          </div>
+        ) : (
+          logs.map((log) => (
+            <div
+              key={log.id}
+              className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5 space-y-1.5 text-xs"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="px-2 py-0.5 rounded bg-slate-800 font-mono text-indigo-300">
+                  {log.action}
+                </span>
+                <span className="text-slate-500">
+                  {new Date(log.created_at).toLocaleString("zh-TW")}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-slate-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedUser(log.actor_username);
+                    setPage(1);
+                  }}
+                  className="font-medium text-indigo-300 hover:underline cursor-pointer"
+                >
+                  @{log.actor_username}
+                </button>
+                <span className="text-slate-500">→</span>
+                <span className="font-medium break-all">{log.target}</span>
+              </div>
+              {log.detail && <div className="text-slate-400 break-all">{log.detail}</div>}
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Desktop Table */}
+      <div className="hidden md:block rounded-xl border border-slate-800 bg-slate-900/70 overflow-x-auto">
         <table className="w-full text-sm text-left">
           <thead className="text-xs uppercase text-slate-400 border-b border-slate-800 bg-slate-950/50">
             <tr>

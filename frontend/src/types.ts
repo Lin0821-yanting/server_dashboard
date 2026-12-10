@@ -260,27 +260,3 @@ export interface ContainerStatsOut {
   pids: number;
   timestamp: string;
 }
-
-export interface NotificationConfigOut {
-  webhook_url: string;
-  smtp_host: string;
-  smtp_port: number;
-  smtp_username: string;
-  smtp_password_set: boolean;
-  smtp_use_tls: boolean;
-  email_from: string;
-  email_to: string;
-  notify_gpu_idle: boolean;
-  notify_storage_over: boolean;
-}
-
-export interface NotificationChannelResult {
-  enabled: boolean;
-  ok: boolean;
-  detail: string;
-}
-
-export interface NotificationTestOut {
-  webhook: NotificationChannelResult;
-  email: NotificationChannelResult;
-}

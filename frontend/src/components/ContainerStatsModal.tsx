@@ -155,6 +155,7 @@ export function ContainerStatsModal({ container, onClose }: ContainerStatsModalP
                 {container.gpu_mode !== "none" && (
                   <div className="lg:col-span-2">
                     <TimeSeriesCard
+                      wide
                       title="容器 GPU 顯存佔用"
                       unit="MiB"
                       points={points}

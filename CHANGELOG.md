@@ -2,6 +2,15 @@
 
 本專案採用 [Semantic Versioning (SemVer)](https://semver.org/) 語意化版本規範。
 
+## [0.8.1] - 2026-12-10
+### Fixed & Changed
+- **修正單一容器 GPU 顯存圖表游標與資料點對位偏移問題**：
+  - [TelemetryCharts.tsx](frontend/src/components/TelemetryCharts.tsx) 改用 `svg.getScreenCTM().inverse()` 轉換滑鼠座標，並替跨雙欄寬圖表提供 `wide` 比例座標系（`960x210`），修正先前寬容器圖表兩側留白導致垂直準星與數值點水平錯位的問題。
+- **優化手機版管理表格自適應排版**：
+  - [AdminUsersPage.tsx](frontend/src/pages/AdminUsersPage.tsx) 與 [AdminAuditPage.tsx](frontend/src/pages/AdminAuditPage.tsx) 在手機寬度（`< 768px`）改採卡片式自適應排版，消除直排斷字與擠壓，桌面版維持表格檢視。
+- **暫時移除通知整合設定介面**：
+  - 依需求精簡儀表板與後端介面，移除網頁端「通知設定」彈窗與 SMTP Email 整合模組（保留 `.env` 選填 `ALERT_WEBHOOK_URL`）。
+
 ## [0.8.0] - 2026-12-10
 ### Added (P2 體驗加值)
 - **容器即時 Log 串流（WebSocket）**：
