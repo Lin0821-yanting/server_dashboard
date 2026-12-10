@@ -11,6 +11,7 @@ import { AdminUsersPage } from "./pages/AdminUsersPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MyEnvironmentsPage } from "./pages/MyEnvironmentsPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { SimPreviewPage } from "./pages/SimPreviewPage";
 
 function AdminRoute({ children }: { children: React.ReactNode }) {
@@ -41,6 +42,7 @@ function AuthenticatedApp() {
       <Routes>
         <Route path="/" element={<DashboardPage />} />
         <Route path="/environments" element={<MyEnvironmentsPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
         <Route path="/sim/env/:id" element={<SimPreviewPage />} />
         <Route
           path="/admin/containers"

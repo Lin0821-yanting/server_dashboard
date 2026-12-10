@@ -2,6 +2,19 @@
 
 本專案採用 [Semantic Versioning (SemVer)](https://semver.org/) 語意化版本規範。
 
+## [0.10.0] - 2026-12-10
+### Added & Improved
+- **左下角個人帳號入口與外觀設定中心（[SettingsPage.tsx](frontend/src/pages/SettingsPage.tsx)、[Layout.tsx](frontend/src/components/Layout.tsx)）**：
+  - 將左側邊欄（及手機頂部導覽列）左下角帳號區塊改造為互動式入口卡片，點擊即可進入 `/settings` 查看個人帳號資訊、電子信箱、帳號狀態、CPU / RAM / 儲存空間配額使用率與 GPU 授權，並支援直接修改登入密碼。
+  - 精簡側邊欄底部空間，不再於側邊欄直接佔位顯示 4 格色塊，改由專屬設定頁面進行完整預覽與個人化配置。
+- **擴充至 8 款背景配色 × 6 款強調色（48 種自由搭配）**：
+  - 深色夜幕系列新增 **森林暗夜（`forest-night`）**、**北歐灰藍（`nordic-slate`）**（連同原有極夜深藍、純淨極黑共 4 款）。
+  - 亮色護眼系列新增 **清新薄荷（`mint-breeze`）**、**霧紫晨曦（`lavender-mist`）**（連同原有明亮晨光、護眼暖紙共 4 款）。
+  - 新增 6 款可自由混搭的主強調色（科技靛藍、晴空湛藍、翡翠青綠、霓虹紫韻、琥珀暖金、珊瑚莓紅）。
+- **排版尺寸與文字形式個人化（[ThemeContext.tsx](frontend/src/context/ThemeContext.tsx)、[index.css](frontend/src/index.css)）**：
+  - 新增 4 段內容版面寬度（集中窄版 1024px／標準寬度 1280px／寬螢幕 1560px／全寬滿版）與 3 段留白密度（精簡緊湊／標準平衡／寬敞舒展）。
+  - 新增 4 段全域文字尺寸（`14px` / `16px` / `17.5px` / `19px`）與 4 種文字字體形式（現代無襯線、柔和黑體、典雅襯線、工程等寬），設定自動儲存於 `localStorage`（`labws_appearance`）並首屏預載防閃爍。
+
 ## [0.9.0] - 2026-12-10
 ### Added & Improved
 - **四組介面背景色彩主題與即時切換（[ThemeContext.tsx](frontend/src/context/ThemeContext.tsx)、[ThemeSwitcher.tsx](frontend/src/components/ThemeSwitcher.tsx)）**：

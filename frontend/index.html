@@ -1,5 +1,14 @@
 <!doctype html>
-<html lang="zh-Hant" data-theme="slate-dark">
+<html
+  lang="zh-Hant"
+  data-theme="slate-dark"
+  data-scheme="dark"
+  data-accent="indigo"
+  data-font-scale="md"
+  data-font-style="sans"
+  data-layout-width="standard"
+  data-layout-density="comfortable"
+>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,12 +16,24 @@
     <script>
       (function () {
         try {
-          var t = localStorage.getItem("labws_theme") || "slate-dark";
-          var allowed = ["slate-dark", "midnight", "daylight", "warm-paper"];
-          if (allowed.indexOf(t) === -1) t = "slate-dark";
-          document.documentElement.setAttribute("data-theme", t);
-          document.documentElement.style.colorScheme =
-            t === "daylight" || t === "warm-paper" ? "light" : "dark";
+          var raw = localStorage.getItem("labws_appearance");
+          var cfg = raw ? JSON.parse(raw) : {};
+          var lightThemes = ["daylight", "warm-paper", "mint-breeze", "lavender-mist"];
+          var darkThemes = ["slate-dark", "midnight", "forest-night", "nordic-slate"];
+          var theme = cfg.theme || localStorage.getItem("labws_theme") || "slate-dark";
+          if (lightThemes.indexOf(theme) === -1 && darkThemes.indexOf(theme) === -1) {
+            theme = "slate-dark";
+          }
+          var isLight = lightThemes.indexOf(theme) !== -1;
+          var root = document.documentElement;
+          root.setAttribute("data-theme", theme);
+          root.setAttribute("data-scheme", isLight ? "light" : "dark");
+          root.style.colorScheme = isLight ? "light" : "dark";
+          if (cfg.accent) root.setAttribute("data-accent", cfg.accent);
+          if (cfg.fontScale) root.setAttribute("data-font-scale", cfg.fontScale);
+          if (cfg.fontStyle) root.setAttribute("data-font-style", cfg.fontStyle);
+          if (cfg.layoutWidth) root.setAttribute("data-layout-width", cfg.layoutWidth);
+          if (cfg.layoutDensity) root.setAttribute("data-layout-density", cfg.layoutDensity);
         } catch (e) {}
       })();
     </script>
