@@ -40,7 +40,7 @@ export function Pagination({
   const visiblePages = getVisiblePages(safePage, totalPages);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400 pt-1">
+    <div translate="no" className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400 pt-1">
       <span>
         顯示第 {start}–{end} 筆，共 {total} 筆
       </span>
@@ -51,8 +51,10 @@ export function Pagination({
           onClick={() => onPageChange(Math.max(1, safePage - 1))}
           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 cursor-pointer"
         >
-          <ChevronLeft className="w-3.5 h-3.5" />
-          上一頁
+          <span className="inline-flex items-center">
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </span>
+          <span>上一頁</span>
         </button>
 
         {visiblePages.map((entry, idx) =>
@@ -71,7 +73,7 @@ export function Pagination({
                   : "bg-slate-800 text-slate-300 hover:bg-slate-700"
               }`}
             >
-              {entry}
+              <span>{entry}</span>
             </button>
           )
         )}
@@ -82,8 +84,10 @@ export function Pagination({
           onClick={() => onPageChange(Math.min(totalPages, safePage + 1))}
           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 cursor-pointer"
         >
-          下一頁
-          <ChevronRight className="w-3.5 h-3.5" />
+          <span>下一頁</span>
+          <span className="inline-flex items-center">
+            <ChevronRight className="w-3.5 h-3.5" />
+          </span>
         </button>
       </div>
     </div>

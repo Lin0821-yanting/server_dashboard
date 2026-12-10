@@ -192,22 +192,35 @@ def create_image(
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    existing = db.query(ImageTemplate).filter(ImageTemplate.name == payload.name).first()
+    clean_name = payload.name.strip()
+    clean_tag = payload.docker_image.strip()
+    clean_desc = payload.description.strip()
+    if not clean_name or not clean_tag:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="模板名稱與 Docker Image Tag 不可為空白",
+        )
+
+    existing = db.query(ImageTemplate).filter(ImageTemplate.name == clean_name).first()
     if existing:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"映像檔名稱 '{payload.name}' 已存在")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"映像檔名稱 '{clean_name}' 已存在")
 
     exists_on_host = (
-        container_manager.image_exists(payload.docker_image)
+        container_manager.image_exists(clean_tag)
         if container_manager.get_mode() == "real"
         else False
     )
     size_gb = (
-        container_manager.get_image_size_gb(payload.docker_image)
+        container_manager.get_image_size_gb(clean_tag)
         if exists_on_host
         else None
     )
+    data = payload.model_dump()
+    data["name"] = clean_name
+    data["docker_image"] = clean_tag
+    data["description"] = clean_desc
     image = ImageTemplate(
-        **payload.model_dump(),
+        **data,
         is_pulled=exists_on_host,
         size_gb=size_gb,
     )

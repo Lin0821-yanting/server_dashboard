@@ -2,6 +2,14 @@
 
 本專案採用 [Semantic Versioning (SemVer)](https://semver.org/) 語意化版本規範。
 
+## [0.10.1] - 2026-12-10
+### Added & Fixed
+- **新增映像檔模板「儲存並立即拉取」與頂部下載進度看板（[AdminImagesPage.tsx](frontend/src/pages/AdminImagesPage.tsx)）**：
+  - 新增模板表單拆分為「僅儲存模板」與「儲存並立即拉取」雙按鈕，點選後會立即觸發背景拉取、自動跳轉至對應分類與頁數，並於頁面頂部顯示背景拉取即時進度條。
+  - 支援前／後端自動去除模板名稱與 Docker Tag 前後空白字元（[images.py](backend/app/routers/images.py)）。
+- **修正映像檔頁面點擊按鈕後觸發渲染錯誤（`insertBefore` / 瀏覽器翻譯衝擊 DOM）**：
+  - 替「重新整理」、「同步伺服器映像檔」、「立即拉取」、「刪除」、狀態徽章、分類頁籤與分頁器（[Pagination.tsx](frontend/src/components/Pagination.tsx)）全面加上 `translate="no"` 與獨立 `<span>` 文字／圖示節點包裹，徹底避免瀏覽器自動翻譯改動文字節點後於狀態切換時引發 React `NotFoundError` 崩潰。
+
 ## [0.10.0] - 2026-12-10
 ### Added & Improved
 - **左下角個人帳號入口與外觀設定中心（[SettingsPage.tsx](frontend/src/pages/SettingsPage.tsx)、[Layout.tsx](frontend/src/components/Layout.tsx)）**：

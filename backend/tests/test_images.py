@@ -108,3 +108,39 @@ def test_sync_host_images_and_delete_with_host_flag(client, monkeypatch):
     )
     assert ok_del.status_code == 204
     assert removed_calls == ["qwen-vl-trainer:cuda12.8-torch2.8"]
+
+
+def test_create_image_trims_whitespace_and_rejects_blank(client):
+    admin_token = login_token(client, "admin", "admin123")
+
+    blank_resp = client.post(
+        "/api/images",
+        headers=auth_headers(admin_token),
+        json={
+            "name": "   ",
+            "docker_image": "python:3.12-slim",
+            "description": "",
+            "has_ssh": True,
+            "has_jupyter": True,
+            "has_codeserver": True,
+        },
+    )
+    assert blank_resp.status_code == 422
+
+    trimmed_resp = client.post(
+        "/api/images",
+        headers=auth_headers(admin_token),
+        json={
+            "name": "  Python 3.12 Slim  ",
+            "docker_image": "  python:3.12-slim  ",
+            "description": "  Lightweight test  ",
+            "has_ssh": True,
+            "has_jupyter": True,
+            "has_codeserver": True,
+        },
+    )
+    assert trimmed_resp.status_code == 201
+    created = trimmed_resp.json()
+    assert created["name"] == "Python 3.12 Slim"
+    assert created["docker_image"] == "python:3.12-slim"
+    assert created["description"] == "Lightweight test"
