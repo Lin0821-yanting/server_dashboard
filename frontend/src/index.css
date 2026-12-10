@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+/* =========================================================
+ * 1. 8 Background Color Themes (4 Dark + 4 Light)
+ * ========================================================= */
+
 :root,
 [data-theme="slate-dark"] {
   --color-slate-50: #f8fafc;
@@ -50,6 +54,56 @@
   --chart-dot-stroke: #12141a;
 }
 
+[data-theme="forest-night"] {
+  --color-slate-50: #ecfdf5;
+  --color-slate-100: #e6f4ee;
+  --color-slate-200: #cce5da;
+  --color-slate-300: #accbc0;
+  --color-slate-400: #80a698;
+  --color-slate-500: #5a7f71;
+  --color-slate-600: #3c5c50;
+  --color-slate-700: #24473b;
+  --color-slate-800: #17332b;
+  --color-slate-900: #0a1c17;
+  --color-slate-950: #04100d;
+
+  --app-bg-gradient:
+    radial-gradient(ellipse 80% 50% at 15% -10%, rgba(16, 185, 129, 0.14), transparent 60%),
+    radial-gradient(ellipse 60% 40% at 88% 8%, rgba(45, 212, 191, 0.07), transparent 55%);
+  --card-shadow: 0 8px 24px -12px rgba(2, 16, 11, 0.65);
+
+  --chart-grid: #17332b;
+  --chart-axis: #24473b;
+  --chart-tick: #80a698;
+  --chart-tick-muted: #5a7f71;
+  --chart-dot-stroke: #0a1c17;
+}
+
+[data-theme="nordic-slate"] {
+  --color-slate-50: #f8fafc;
+  --color-slate-100: #eceff4;
+  --color-slate-200: #d8dee9;
+  --color-slate-300: #c3cbd9;
+  --color-slate-400: #9aa6bc;
+  --color-slate-500: #75839d;
+  --color-slate-600: #58657e;
+  --color-slate-700: #414d64;
+  --color-slate-800: #303a4f;
+  --color-slate-900: #1e2533;
+  --color-slate-950: #141923;
+
+  --app-bg-gradient:
+    radial-gradient(ellipse 80% 50% at 20% -10%, rgba(136, 192, 208, 0.12), transparent 60%),
+    radial-gradient(ellipse 60% 45% at 85% 5%, rgba(129, 161, 193, 0.08), transparent 55%);
+  --card-shadow: 0 8px 24px -12px rgba(10, 14, 22, 0.5);
+
+  --chart-grid: #303a4f;
+  --chart-axis: #414d64;
+  --chart-tick: #9aa6bc;
+  --chart-tick-muted: #75839d;
+  --chart-dot-stroke: #1e2533;
+}
+
 [data-theme="daylight"] {
   --color-slate-50: #020617;
   --color-slate-100: #0f172a;
@@ -62,26 +116,6 @@
   --color-slate-800: #dce4ef;
   --color-slate-900: #ffffff;
   --color-slate-950: #f1f5f9;
-
-  /* Light-mode high-contrast accent overrides */
-  --color-indigo-200: #3730a3;
-  --color-indigo-300: #4338ca;
-  --color-indigo-400: #4f46e5;
-  --color-emerald-200: #065f46;
-  --color-emerald-300: #047857;
-  --color-emerald-400: #059669;
-  --color-amber-200: #92400e;
-  --color-amber-300: #b45309;
-  --color-amber-400: #d97706;
-  --color-rose-200: #9f1239;
-  --color-rose-300: #be123c;
-  --color-rose-400: #e11d48;
-  --color-sky-200: #075985;
-  --color-sky-300: #0369a1;
-  --color-sky-400: #0284c7;
-  --color-violet-200: #5b21b6;
-  --color-violet-300: #6d28d9;
-  --color-violet-400: #7c3aed;
 
   --app-bg-gradient:
     radial-gradient(ellipse 80% 50% at 15% -10%, rgba(99, 102, 241, 0.09), transparent 55%),
@@ -108,7 +142,70 @@
   --color-slate-900: #fcfaf4;
   --color-slate-950: #f3ede0;
 
-  /* Warm light-mode high-contrast accent overrides */
+  --app-bg-gradient:
+    radial-gradient(ellipse 80% 50% at 20% -10%, rgba(217, 119, 6, 0.08), transparent 55%),
+    radial-gradient(ellipse 60% 45% at 85% 5%, rgba(79, 70, 229, 0.05), transparent 55%);
+  --card-shadow: 0 2px 10px -3px rgba(68, 64, 60, 0.08), 0 1px 3px 0 rgba(68, 64, 60, 0.05);
+
+  --chart-grid: #e5dcc9;
+  --chart-axis: #d3c7b0;
+  --chart-tick: #57534e;
+  --chart-tick-muted: #78716c;
+  --chart-dot-stroke: #fcfaf4;
+}
+
+[data-theme="mint-breeze"] {
+  --color-slate-50: #051611;
+  --color-slate-100: #0f241d;
+  --color-slate-200: #1c392f;
+  --color-slate-300: #2f5145;
+  --color-slate-400: #43685b;
+  --color-slate-500: #5c8073;
+  --color-slate-600: #6a8d80;
+  --color-slate-700: #bcd6ca;
+  --color-slate-800: #cfe2d9;
+  --color-slate-900: #f8fcfa;
+  --color-slate-950: #eaf3ef;
+
+  --app-bg-gradient:
+    radial-gradient(ellipse 80% 50% at 20% -10%, rgba(16, 185, 129, 0.1), transparent 55%),
+    radial-gradient(ellipse 60% 45% at 85% 5%, rgba(14, 165, 233, 0.06), transparent 55%);
+  --card-shadow: 0 2px 10px -3px rgba(15, 36, 29, 0.07), 0 1px 3px 0 rgba(15, 36, 29, 0.04);
+
+  --chart-grid: #d4e6de;
+  --chart-axis: #bcd6ca;
+  --chart-tick: #43685b;
+  --chart-tick-muted: #5c8073;
+  --chart-dot-stroke: #f8fcfa;
+}
+
+[data-theme="lavender-mist"] {
+  --color-slate-50: #110d24;
+  --color-slate-100: #1e1b2e;
+  --color-slate-200: #2e2945;
+  --color-slate-300: #423c5c;
+  --color-slate-400: #575073;
+  --color-slate-500: #70688e;
+  --color-slate-600: #70688e;
+  --color-slate-700: #ccc5e3;
+  --color-slate-800: #ddd8ee;
+  --color-slate-900: #fbfaff;
+  --color-slate-950: #f0eef8;
+
+  --app-bg-gradient:
+    radial-gradient(ellipse 80% 50% at 18% -10%, rgba(139, 92, 246, 0.1), transparent 55%),
+    radial-gradient(ellipse 60% 45% at 85% 5%, rgba(99, 102, 241, 0.07), transparent 55%);
+  --card-shadow: 0 2px 10px -3px rgba(30, 27, 46, 0.07), 0 1px 3px 0 rgba(30, 27, 46, 0.04);
+
+  --chart-grid: #e2ddf2;
+  --chart-axis: #ccc5e3;
+  --chart-tick: #575073;
+  --chart-tick-muted: #70688e;
+  --chart-dot-stroke: #fbfaff;
+}
+
+/* Shared Light-Mode High-Contrast Semantic Overrides */
+[data-scheme="light"] {
   --color-indigo-200: #3730a3;
   --color-indigo-300: #4338ca;
   --color-indigo-400: #4f46e5;
@@ -127,22 +224,164 @@
   --color-violet-200: #5b21b6;
   --color-violet-300: #6d28d9;
   --color-violet-400: #7c3aed;
+}
 
-  --app-bg-gradient:
-    radial-gradient(ellipse 80% 50% at 20% -10%, rgba(217, 119, 6, 0.08), transparent 55%),
-    radial-gradient(ellipse 60% 45% at 85% 5%, rgba(79, 70, 229, 0.05), transparent 55%);
-  --card-shadow: 0 2px 10px -3px rgba(68, 64, 60, 0.08), 0 1px 3px 0 rgba(68, 64, 60, 0.05);
+/* =========================================================
+ * 2. 6 Customizable Accent Palettes (Mapped to Primary Indigo)
+ * ========================================================= */
 
-  --chart-grid: #e5dcc9;
-  --chart-axis: #d3c7b0;
-  --chart-tick: #57534e;
-  --chart-tick-muted: #78716c;
-  --chart-dot-stroke: #fcfaf4;
+[data-accent="sky"] {
+  --color-indigo-200: #bae6fd;
+  --color-indigo-300: #7dd3fc;
+  --color-indigo-400: #38bdf8;
+  --color-indigo-500: #0ea5e9;
+  --color-indigo-600: #0284c7;
+}
+[data-scheme="light"][data-accent="sky"] {
+  --color-indigo-200: #075985;
+  --color-indigo-300: #0369a1;
+  --color-indigo-400: #0284c7;
+  --color-indigo-500: #0ea5e9;
+  --color-indigo-600: #0284c7;
+}
+
+[data-accent="emerald"] {
+  --color-indigo-200: #a7f3d0;
+  --color-indigo-300: #6ee7b7;
+  --color-indigo-400: #34d399;
+  --color-indigo-500: #10b981;
+  --color-indigo-600: #059669;
+}
+[data-scheme="light"][data-accent="emerald"] {
+  --color-indigo-200: #065f46;
+  --color-indigo-300: #047857;
+  --color-indigo-400: #059669;
+  --color-indigo-500: #10b981;
+  --color-indigo-600: #059669;
+}
+
+[data-accent="violet"] {
+  --color-indigo-200: #ddd6fe;
+  --color-indigo-300: #c4b5fd;
+  --color-indigo-400: #a78bfa;
+  --color-indigo-500: #8b5cf6;
+  --color-indigo-600: #7c3aed;
+}
+[data-scheme="light"][data-accent="violet"] {
+  --color-indigo-200: #5b21b6;
+  --color-indigo-300: #6d28d9;
+  --color-indigo-400: #7c3aed;
+  --color-indigo-500: #8b5cf6;
+  --color-indigo-600: #7c3aed;
+}
+
+[data-accent="amber"] {
+  --color-indigo-200: #fde68a;
+  --color-indigo-300: #fcd34d;
+  --color-indigo-400: #fbbf24;
+  --color-indigo-500: #f59e0b;
+  --color-indigo-600: #d97706;
+}
+[data-scheme="light"][data-accent="amber"] {
+  --color-indigo-200: #92400e;
+  --color-indigo-300: #b45309;
+  --color-indigo-400: #d97706;
+  --color-indigo-500: #f59e0b;
+  --color-indigo-600: #b45309;
+}
+
+[data-accent="rose"] {
+  --color-indigo-200: #fecdd3;
+  --color-indigo-300: #fda4af;
+  --color-indigo-400: #fb7185;
+  --color-indigo-500: #f43f5e;
+  --color-indigo-600: #e11d48;
+}
+[data-scheme="light"][data-accent="rose"] {
+  --color-indigo-200: #9f1239;
+  --color-indigo-300: #be123c;
+  --color-indigo-400: #e11d48;
+  --color-indigo-500: #f43f5e;
+  --color-indigo-600: #e11d48;
+}
+
+/* =========================================================
+ * 3. Typography Scale & Font Style Presets
+ * ========================================================= */
+
+html[data-font-scale="sm"] {
+  font-size: 14px;
+}
+html[data-font-scale="md"] {
+  font-size: 16px;
+}
+html[data-font-scale="lg"] {
+  font-size: 17.5px;
+}
+html[data-font-scale="xl"] {
+  font-size: 19px;
+}
+
+:root,
+[data-font-style="sans"] {
+  --app-font-family: "Inter", "Noto Sans TC", system-ui, -apple-system, sans-serif;
+  --app-letter-spacing: normal;
+}
+
+[data-font-style="humanist"] {
+  --app-font-family: "PingFang TC", "Microsoft JhengHei", "Segoe UI", "Noto Sans TC", sans-serif;
+  --app-letter-spacing: 0.015em;
+}
+
+[data-font-style="serif"] {
+  --app-font-family: "Noto Serif TC", "Source Han Serif TC", "PMingLiU", Georgia, "Times New Roman", serif;
+  --app-letter-spacing: 0.01em;
+}
+
+[data-font-style="mono"] {
+  --app-font-family: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, "Noto Sans TC", monospace;
+  --app-letter-spacing: -0.015em;
+}
+
+/* =========================================================
+ * 4. Layout Width & Density Presets
+ * ========================================================= */
+
+:root,
+[data-layout-width="standard"] {
+  --app-max-width: 80rem;
+}
+[data-layout-width="compact"] {
+  --app-max-width: 64rem;
+}
+[data-layout-width="wide"] {
+  --app-max-width: 97.5rem;
+}
+[data-layout-width="full"] {
+  --app-max-width: 100%;
+}
+
+:root,
+[data-layout-density="comfortable"] {
+  --sidebar-width: 16rem;
+  --main-pad-x: 1.5rem;
+  --main-pad-y: 1.5rem;
+}
+[data-layout-density="compact"] {
+  --sidebar-width: 14.5rem;
+  --main-pad-x: 1rem;
+  --main-pad-y: 1rem;
+}
+[data-layout-density="spacious"] {
+  --sidebar-width: 17.5rem;
+  --main-pad-x: 2.25rem;
+  --main-pad-y: 2rem;
 }
 
 @layer base {
   body {
-    font-family: "Inter", "Noto Sans TC", system-ui, -apple-system, sans-serif;
+    font-family: var(--app-font-family);
+    letter-spacing: var(--app-letter-spacing);
     background-color: var(--color-slate-950);
     background-image: var(--app-bg-gradient);
     background-attachment: fixed;
@@ -166,6 +405,23 @@
 
   ::-webkit-scrollbar-thumb:hover {
     background-color: var(--color-slate-600);
+  }
+}
+
+.app-sidebar-desktop {
+  width: var(--sidebar-width);
+}
+
+.app-main-container {
+  max-width: var(--app-max-width);
+  margin-left: auto;
+  margin-right: auto;
+  padding: 1rem;
+}
+
+@media (min-width: 640px) {
+  .app-main-container {
+    padding: var(--main-pad-y) var(--main-pad-x);
   }
 }
 

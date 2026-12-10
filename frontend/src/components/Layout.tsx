@@ -12,12 +12,13 @@ import {
   ScrollText,
   Server,
   Shield,
+  SlidersHorizontal,
   Users,
   X,
 } from "lucide-react";
-import { ThemeSwitcher } from "./ThemeSwitcher";
 import { api } from "../api/client";
 import { useAuth } from "../context/AuthContext";
+import { useTheme } from "../context/ThemeContext";
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -25,6 +26,7 @@ interface LayoutProps {
 
 export function Layout({ children }: LayoutProps) {
   const { user, logout, refreshUser } = useAuth();
+  const { currentTheme } = useTheme();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showPwModal, setShowPwModal] = useState(false);
   const [curPw, setCurPw] = useState("");
@@ -128,27 +130,55 @@ export function Layout({ children }: LayoutProps) {
         )}
       </nav>
 
-      <ThemeSwitcher variant="sidebar" />
-
-      <div className="shrink-0 p-4 border-t border-slate-800/80 bg-slate-900/40">
-        <div className="flex items-center justify-between gap-2 mb-3">
-          <div className="min-w-0">
-            <div className="text-sm font-medium text-slate-100 truncate">
-              {user?.display_name}
+      <div className="shrink-0 p-3.5 border-t border-slate-800/80 bg-slate-900/40 space-y-2">
+        <NavLink
+          to="/settings"
+          onClick={onNavigate}
+          className={({ isActive }) =>
+            `block rounded-xl border p-2.5 transition-all ${
+              isActive
+                ? "border-indigo-500/60 bg-indigo-600/15 ring-1 ring-indigo-500/30"
+                : "border-slate-800/80 bg-slate-950/40 hover:border-slate-700 hover:bg-slate-800/50"
+            }`
+          }
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-indigo-600/20 border border-indigo-500/35 text-indigo-300 flex items-center justify-center text-xs font-bold shrink-0">
+                {(user?.display_name || user?.username || "?").slice(0, 1).toUpperCase()}
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-medium text-slate-100 truncate">
+                  {user?.display_name}
+                </div>
+                <div className="text-xs text-slate-400 truncate">@{user?.username}</div>
+              </div>
             </div>
-            <div className="text-xs text-slate-400 truncate">@{user?.username}</div>
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${
+                user?.role === "admin"
+                  ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                  : "bg-sky-500/15 text-sky-300 border border-sky-500/30"
+              }`}
+            >
+              {user?.role === "admin" && <Shield className="w-3 h-3" />}
+              {user?.role === "admin" ? "管理者" : "使用者"}
+            </span>
           </div>
-          <span
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium ${
-              user?.role === "admin"
-                ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
-                : "bg-sky-500/15 text-sky-300 border border-sky-500/30"
-            }`}
-          >
-            {user?.role === "admin" && <Shield className="w-3 h-3" />}
-            {user?.role === "admin" ? "管理者" : "使用者"}
-          </span>
-        </div>
+          <div className="mt-2 pt-2 border-t border-slate-800/70 flex items-center justify-between text-[11px] text-slate-400">
+            <span className="inline-flex items-center gap-1.5 truncate">
+              <span
+                className="w-2.5 h-2.5 rounded-full border border-slate-500/60 shrink-0"
+                style={{
+                  background: `linear-gradient(135deg, ${currentTheme.swatches.bg} 55%, ${currentTheme.swatches.card} 55%)`,
+                }}
+              />
+              帳號資料・配色與排版
+            </span>
+            <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+          </div>
+        </NavLink>
+
         <button
           onClick={() => {
             onNavigate?.();
@@ -166,7 +196,7 @@ export function Layout({ children }: LayoutProps) {
   return (
     <div className="min-h-screen flex text-slate-100">
       {/* Desktop Sticky Sidebar */}
-      <aside className="hidden md:flex w-64 shrink-0 sticky top-0 h-screen border-r border-slate-800/80 bg-slate-900/75 backdrop-blur-md flex-col">
+      <aside className="hidden md:flex app-sidebar-desktop shrink-0 sticky top-0 h-screen border-r border-slate-800/80 bg-slate-900/75 backdrop-blur-md flex-col">
         {renderSidebarBody()}
       </aside>
 
@@ -201,9 +231,13 @@ export function Layout({ children }: LayoutProps) {
             <span className="text-sm font-bold text-slate-100 truncate">LabWorkstation</span>
           </div>
 
-          <span className="text-xs text-slate-400 truncate max-w-[96px]">
-            @{user?.username}
-          </span>
+          <NavLink
+            to="/settings"
+            className="inline-flex items-center gap-1.5 text-xs text-slate-300 hover:text-indigo-300 truncate max-w-[110px]"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+            <span className="truncate">@{user?.username}</span>
+          </NavLink>
         </header>
 
         <main className="flex-1 min-w-0">
@@ -238,7 +272,7 @@ export function Layout({ children }: LayoutProps) {
             </div>
           </div>
         )}
-        <div className="max-w-7xl mx-auto p-4 sm:p-6">{children}</div>
+        <div className="app-main-container">{children}</div>
       </main>
       </div>
 
