@@ -300,7 +300,128 @@ export function AdminUsersPage() {
         </form>
       )}
 
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 overflow-x-auto">
+      {/* Mobile Responsive User Cards */}
+      <div className="md:hidden space-y-3">
+        {loading ? (
+          <div className="rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-8 text-center text-sm text-slate-500">
+            載入中...
+          </div>
+        ) : (
+          users.map((u) => {
+            const storageItem = storage?.users.find((item) => item.user_id === u.id);
+            const usedGb = storageItem?.used_gb ?? u.storage_used_gb ?? 0;
+            const quotaGb = Math.max(u.max_storage_gb, 1);
+            const pct = storageItem?.usage_percent ?? Math.round((usedGb / quotaGb) * 1000) / 10;
+            const over = usedGb > u.max_storage_gb;
+
+            return (
+              <div
+                key={u.id}
+                className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold text-slate-100">{u.display_name}</span>
+                      {u.must_change_password && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 whitespace-nowrap">
+                          待改密
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-400">@{u.username}</div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] border whitespace-nowrap ${
+                        u.role === "admin"
+                          ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                          : "bg-sky-500/15 text-sky-300 border-sky-500/30"
+                      }`}
+                    >
+                      {u.role === "admin" ? "管理者" : "使用者"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void toggleActive(u)}
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-medium border whitespace-nowrap cursor-pointer ${
+                        u.is_active
+                          ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                          : "bg-slate-800 text-slate-400 border-slate-700"
+                      }`}
+                    >
+                      {u.is_active ? "啟用中" : "已停用"}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 text-xs">
+                  <div className="rounded-lg bg-slate-950/60 border border-slate-800/80 px-3 py-2">
+                    <div className="text-slate-500">CPU / RAM 上限</div>
+                    <div className="font-semibold text-slate-200 mt-0.5">
+                      {u.max_cpu_cores} Cores · {u.max_ram_gb} GB
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      已配：{u.allocated_cpu_cores ?? 0}C · {u.allocated_ram_gb ?? 0}G
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-slate-950/60 border border-slate-800/80 px-3 py-2">
+                    <div className="text-slate-500">GPU 權限</div>
+                    <div className="mt-1">
+                      {u.allow_gpu ? (
+                        <span className="text-emerald-400 font-medium">允許使用 GPU</span>
+                      ) : (
+                        <span className="text-slate-400">僅限 CPU</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-xs mb-1">
+                    <span className={over ? "text-rose-400 font-semibold" : "text-slate-200"}>
+                      空間：{usedGb} / {u.max_storage_gb} GB（已配 {u.allocated_storage_gb ?? 0} GB）
+                    </span>
+                    <span className={over ? "text-rose-400" : "text-slate-400"}>
+                      {over ? "已超標" : `${pct}%`}
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${
+                        over ? "bg-rose-500" : pct >= 80 ? "bg-amber-500" : "bg-sky-500"
+                      }`}
+                      style={{ width: `${Math.min(Math.max(pct, 0), 100)}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800/80">
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(u)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600/20 text-indigo-300 border border-indigo-500/30 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    編輯配額
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDelete(u)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-600/15 text-rose-300 border border-rose-500/30 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    刪除
+                  </button>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Desktop Table */}
+      <div className="hidden md:block rounded-xl border border-slate-800 bg-slate-900/70 overflow-x-auto">
         <table className="w-full text-sm text-left">
           <thead className="text-xs uppercase text-slate-400 border-b border-slate-800 bg-slate-950/50">
             <tr>
@@ -341,9 +462,9 @@ export function AdminUsersPage() {
                       </div>
                       <div className="text-xs text-slate-400">@{u.username}</div>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 whitespace-nowrap">
                       <span
-                        className={`px-2 py-0.5 rounded-full text-xs border ${
+                        className={`px-2 py-0.5 rounded-full text-xs border whitespace-nowrap ${
                           u.role === "admin"
                             ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
                             : "bg-sky-500/15 text-sky-300 border-sky-500/30"

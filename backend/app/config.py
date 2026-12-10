@@ -49,15 +49,6 @@ class Settings(BaseSettings):
     enforce_storage_quota_on_start: bool = True
     alert_webhook_url: str = ""
 
-    # Optional SMTP email alerts
-    smtp_host: str = ""
-    smtp_port: int = 587
-    smtp_username: str = ""
-    smtp_password: str = ""
-    smtp_use_tls: bool = True
-    alert_email_from: str = ""
-    alert_email_to: str = ""
-
     def get_cors_origins(self) -> list[str]:
         origins = [o.strip() for o in self.cors_allowed_origins.split(",") if o.strip()]
         host = self.host_public_address.strip()

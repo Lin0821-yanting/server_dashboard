@@ -8,8 +8,6 @@ import type {
   ImageSyncResult,
   ImageTemplate,
   MetricHistoryOut,
-  NotificationConfigOut,
-  NotificationTestOut,
   StorageSummaryOut,
   TokenResponse,
   UserSummary,
@@ -182,28 +180,6 @@ export const api = {
     request<{ container_name: string; logs: string }>(`/api/containers/${id}/logs`),
   deleteContainer: (id: number) =>
     request<void>(`/api/containers/${id}`, { method: "DELETE" }),
-
-  getNotifications: () => request<NotificationConfigOut>("/api/monitor/notifications"),
-  updateNotifications: (
-    payload: Partial<{
-      webhook_url: string;
-      smtp_host: string;
-      smtp_port: number;
-      smtp_username: string;
-      smtp_password: string;
-      smtp_use_tls: boolean;
-      email_from: string;
-      email_to: string;
-      notify_gpu_idle: boolean;
-      notify_storage_over: boolean;
-    }>
-  ) =>
-    request<NotificationConfigOut>("/api/monitor/notifications", {
-      method: "PUT",
-      body: JSON.stringify(payload),
-    }),
-  testNotifications: () =>
-    request<NotificationTestOut>("/api/monitor/notifications/test", { method: "POST" }),
 
   listAuditLogs: (limit = 100) =>
     request<AuditLogItem[]>(`/api/audit?limit=${limit}`),

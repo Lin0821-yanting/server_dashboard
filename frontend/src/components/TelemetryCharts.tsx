@@ -19,6 +19,7 @@ interface TimeSeriesCardProps {
   maxY?: number;
   formatTick?: (v: number) => string;
   showDateOnAxis?: boolean;
+  wide?: boolean;
 }
 
 function defaultFormatTick(v: number): string {
@@ -52,10 +53,11 @@ export function TimeSeriesCard({
   maxY,
   formatTick = defaultFormatTick,
   showDateOnAxis = false,
+  wide = false,
 }: TimeSeriesCardProps) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const width = 520;
+  const width = wide ? 960 : 520;
   const height = 210;
   const padLeft = 58;
   const padRight = 16;
@@ -101,8 +103,18 @@ export function TimeSeriesCard({
 
   const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
     if (points.length === 0) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const relX = ((e.clientX - rect.left) / rect.width) * width;
+    const svg = e.currentTarget;
+    const ctm = svg.getScreenCTM();
+    let relX: number;
+    if (ctm) {
+      const pt = svg.createSVGPoint();
+      pt.x = e.clientX;
+      pt.y = e.clientY;
+      relX = pt.matrixTransform(ctm.inverse()).x;
+    } else {
+      const rect = svg.getBoundingClientRect();
+      relX = ((e.clientX - rect.left) / rect.width) * width;
+    }
     if (relX < padLeft || relX > width - padRight) {
       setHoverIdx(null);
       return;
