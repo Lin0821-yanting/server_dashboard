@@ -49,6 +49,20 @@ export function AdminContainersPage() {
     void loadAll();
   }, []);
 
+  useEffect(() => {
+    const hasPending = containers.some(
+      (c) => c.status === "restarting" || (c.status === "running" && c.connections.services_ready === false)
+    );
+    if (!hasPending) return;
+    const timer = window.setInterval(() => {
+      void api
+        .listContainers(true)
+        .then((cList) => setContainers(cList))
+        .catch(() => {});
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [containers]);
+
   const handleAction = async (id: number, action: "start" | "stop" | "restart" | "delete") => {
     if (action === "delete" && !window.confirm("確定要永久移除此容器嗎？(個人目錄資料仍會保留於宿主機)")) {
       return;

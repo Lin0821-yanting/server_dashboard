@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from ..auth import create_access_token, get_current_user, hash_password, verify_password
+from ..config import get_settings
 from ..database import get_db
 from ..models import User
 from ..schemas import ChangePasswordRequest, LoginRequest, TokenResponse, UserSummary
@@ -9,6 +10,21 @@ from ..services.audit import record_audit
 from ..services.storage import storage_service
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
+
+
+def build_user_summary(user: User) -> UserSummary:
+    """Build UserSummary including allocated container quotas and default-password warning."""
+    settings = get_settings()
+    summary = UserSummary.model_validate(user)
+    summary.storage_used_gb = storage_service.get_user_storage_gb(user.username)
+    summary.allocated_cpu_cores = round(sum(c.cpu_limit for c in user.containers), 2)
+    summary.allocated_ram_gb = sum(c.ram_limit_gb for c in user.containers)
+    summary.allocated_storage_gb = sum(c.storage_quota_gb for c in user.containers)
+    summary.must_change_password = (
+        user.username == settings.default_admin_username
+        and verify_password(settings.default_admin_password, user.password_hash)
+    )
+    return summary
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -26,16 +42,12 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
         )
     token = create_access_token(user)
     record_audit(db, user, "LOGIN", user.username, "User logged in")
-    summary = UserSummary.model_validate(user)
-    summary.storage_used_gb = storage_service.get_user_storage_gb(user.username)
-    return TokenResponse(access_token=token, user=summary)
+    return TokenResponse(access_token=token, user=build_user_summary(user))
 
 
 @router.get("/me", response_model=UserSummary)
 def get_me(current_user: User = Depends(get_current_user)):
-    summary = UserSummary.model_validate(current_user)
-    summary.storage_used_gb = storage_service.get_user_storage_gb(current_user.username)
-    return summary
+    return build_user_summary(current_user)
 
 
 @router.post("/password")
@@ -46,6 +58,15 @@ def change_password(
 ):
     if not verify_password(payload.current_password, current_user.password_hash):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="目前密碼不正確")
+    settings = get_settings()
+    if (
+        current_user.username == settings.default_admin_username
+        and payload.new_password == settings.default_admin_password
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="新密碼不可與系統預設密碼相同，請設定安全的新密碼",
+        )
     current_user.password_hash = hash_password(payload.new_password)
     db.commit()
     record_audit(db, current_user, "CHANGE_PASSWORD", current_user.username, "Password updated")

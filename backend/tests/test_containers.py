@@ -251,3 +251,162 @@ def test_update_user_and_container_quotas(client):
     assert updated["storage_quota_gb"] == 200
     assert updated["gpu_mode"] == "exclusive"
     assert updated["notes"] == "Expanded for VLM training"
+
+
+def test_aggregate_user_quota_across_multiple_containers(client):
+    admin_token = login_token(client, "admin", "admin123")
+    alice_id = _create_student(client, admin_token, "alice", allow_gpu=True)
+    image_id = client.get("/api/images", headers=auth_headers(admin_token)).json()[0]["id"]
+
+    # First container uses 4 CPU, 16 GB RAM, 60 GB storage
+    r1 = client.post(
+        "/api/containers",
+        headers=auth_headers(admin_token),
+        json={
+            "name": "alice-c1",
+            "user_id": alice_id,
+            "image_id": image_id,
+            "cpu_limit": 4.0,
+            "ram_limit_gb": 16,
+            "shm_size_gb": 4,
+            "storage_quota_gb": 60,
+            "gpu_mode": "shared",
+        },
+    )
+    assert r1.status_code == 201
+
+    # /api/users reports aggregate allocated quotas
+    users = client.get("/api/users", headers=auth_headers(admin_token)).json()
+    alice = next(u for u in users if u["id"] == alice_id)
+    assert alice["allocated_cpu_cores"] == 4.0
+    assert alice["allocated_ram_gb"] == 16
+    assert alice["allocated_storage_gb"] == 60
+
+    # Second container requesting 5 CPU -> 4 + 5 = 9 > 8 fails
+    cpu_over = client.post(
+        "/api/containers",
+        headers=auth_headers(admin_token),
+        json={
+            "name": "alice-c2-over-cpu",
+            "user_id": alice_id,
+            "image_id": image_id,
+            "cpu_limit": 5.0,
+            "ram_limit_gb": 8,
+            "shm_size_gb": 4,
+            "storage_quota_gb": 20,
+            "gpu_mode": "none",
+        },
+    )
+    assert cpu_over.status_code == 400
+
+    # Second container requesting 50 GB storage -> 60 + 50 = 110 > 100 fails
+    disk_over = client.post(
+        "/api/containers",
+        headers=auth_headers(admin_token),
+        json={
+            "name": "alice-c2-over-disk",
+            "user_id": alice_id,
+            "image_id": image_id,
+            "cpu_limit": 4.0,
+            "ram_limit_gb": 16,
+            "shm_size_gb": 4,
+            "storage_quota_gb": 50,
+            "gpu_mode": "none",
+        },
+    )
+    assert disk_over.status_code == 400
+
+    # Second container fitting remaining quota (4 CPU, 16 GB RAM, 40 GB storage) succeeds
+    r2 = client.post(
+        "/api/containers",
+        headers=auth_headers(admin_token),
+        json={
+            "name": "alice-c2-ok",
+            "user_id": alice_id,
+            "image_id": image_id,
+            "cpu_limit": 4.0,
+            "ram_limit_gb": 16,
+            "shm_size_gb": 4,
+            "storage_quota_gb": 40,
+            "gpu_mode": "none",
+        },
+    )
+    assert r2.status_code == 201
+
+
+def test_docker_reconcile_and_service_readiness_probe(client, monkeypatch):
+    from types import SimpleNamespace
+    from app.database import SessionLocal
+    from app.services.container_mgr import container_manager
+
+    admin_token = login_token(client, "admin", "admin123")
+    alice_id = _create_student(client, admin_token, "alice", allow_gpu=True)
+    image_id = client.get("/api/images", headers=auth_headers(admin_token)).json()[0]["id"]
+
+    c1 = client.post(
+        "/api/containers",
+        headers=auth_headers(admin_token),
+        json={
+            "name": "alice-sync-1",
+            "user_id": alice_id,
+            "image_id": image_id,
+            "cpu_limit": 2.0,
+            "ram_limit_gb": 8,
+            "shm_size_gb": 4,
+            "storage_quota_gb": 20,
+            "gpu_mode": "shared",
+        },
+    ).json()
+    c2 = client.post(
+        "/api/containers",
+        headers=auth_headers(admin_token),
+        json={
+            "name": "alice-sync-2",
+            "user_id": alice_id,
+            "image_id": image_id,
+            "cpu_limit": 2.0,
+            "ram_limit_gb": 8,
+            "shm_size_gb": 4,
+            "storage_quota_gb": 20,
+            "gpu_mode": "none",
+        },
+    ).json()
+
+    fake_c1 = SimpleNamespace(
+        id="deadbeef111122223333",
+        name="alice-sync-1",
+        status="running",
+        attrs={"State": {"Pid": 999999}, "NetworkSettings": {"IPAddress": "172.17.0.9"}},
+    )
+    # alice-sync-2 intentionally omitted -> should reconcile to "missing"
+    fake_client = SimpleNamespace(
+        containers=SimpleNamespace(
+            list=lambda all=True: [fake_c1],
+            get=lambda cid: fake_c1,
+        )
+    )
+
+    prev_mode = container_manager._mode
+    prev_client = container_manager._docker_client
+    try:
+        container_manager._mode = "real"
+        container_manager._docker_client = fake_client
+        # Only sshd (22) and jupyter (8888) are listening; code-server (8080) still booting
+        monkeypatch.setattr(container_manager, "_read_proc_listening_ports", lambda pid: {22, 8888})
+
+        with SessionLocal() as db:
+            summary = container_manager.reconcile_containers(db)
+            assert summary["missing"] == 1
+            assert summary["updated"] >= 2
+
+        listed = client.get("/api/containers?all_users=true", headers=auth_headers(admin_token)).json()
+        by_name = {item["name"]: item for item in listed}
+        assert by_name["alice-sync-2"]["status"] == "missing"
+        assert by_name["alice-sync-1"]["status"] == "running"
+        assert by_name["alice-sync-1"]["connections"]["ssh_ready"] is True
+        assert by_name["alice-sync-1"]["connections"]["jupyter_ready"] is True
+        assert by_name["alice-sync-1"]["connections"]["codeserver_ready"] is False
+        assert by_name["alice-sync-1"]["connections"]["services_ready"] is False
+    finally:
+        container_manager._mode = prev_mode
+        container_manager._docker_client = prev_client

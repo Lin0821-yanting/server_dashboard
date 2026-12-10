@@ -6,15 +6,13 @@ from ..database import get_db
 from ..models import User
 from ..schemas import UserCreate, UserSummary, UserUpdate
 from ..services.audit import record_audit
-from ..services.storage import storage_service
+from .auth import build_user_summary
 
 router = APIRouter(prefix="/api/users", tags=["Users (Admin)"])
 
 
 def _to_user_summary(user: User) -> UserSummary:
-    summary = UserSummary.model_validate(user)
-    summary.storage_used_gb = storage_service.get_user_storage_gb(user.username)
-    return summary
+    return build_user_summary(user)
 
 
 @router.get("", response_model=list[UserSummary])

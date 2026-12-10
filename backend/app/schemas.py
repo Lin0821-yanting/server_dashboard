@@ -24,8 +24,12 @@ class UserSummary(BaseModel):
     max_cpu_cores: float
     max_ram_gb: int
     max_storage_gb: int
+    allocated_cpu_cores: float = 0.0
+    allocated_ram_gb: int = 0
+    allocated_storage_gb: int = 0
     storage_used_gb: float = 0.0
     allow_gpu: bool
+    must_change_password: bool = False
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -141,6 +145,10 @@ class ContainerConnectionInfo(BaseModel):
     jupyter_token: str = ""
     workspace_path: str
     datasets_path: str | None = None
+    ssh_ready: bool = False
+    jupyter_ready: bool = False
+    codeserver_ready: bool = False
+    services_ready: bool = False
 
 
 class ContainerOut(BaseModel):

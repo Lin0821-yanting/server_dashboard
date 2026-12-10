@@ -115,7 +115,9 @@ export function CreateContainerModal({
               </select>
               {selectedUser && (
                 <p className="text-[11px] text-slate-500 mt-1">
-                  配額上限：{selectedUser.max_cpu_cores} CPU · {selectedUser.max_ram_gb} GB RAM ·{" "}
+                  配額已分配／上限：{selectedUser.allocated_cpu_cores ?? 0}/{selectedUser.max_cpu_cores} CPU ·{" "}
+                  {selectedUser.allocated_ram_gb ?? 0}/{selectedUser.max_ram_gb} GB RAM ·{" "}
+                  {selectedUser.allocated_storage_gb ?? 0}/{selectedUser.max_storage_gb} GB 儲存 ·{" "}
                   {selectedUser.allow_gpu ? "可使用 GPU" : "僅限 CPU"}
                 </p>
               )}

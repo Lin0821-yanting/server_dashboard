@@ -3,6 +3,7 @@ import os
 import secrets
 import socket
 import threading
+import time
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -21,6 +22,7 @@ class ContainerManager:
         self._pull_errors: dict[str, str] = {}
         self._pull_progress: dict[str, str] = {}
         self._pull_percent: dict[str, float | None] = {}
+        self._last_reconcile_at: float = 0.0
 
     def get_mode(self) -> str:
         if self._mode is not None:
@@ -105,27 +107,51 @@ class ContainerManager:
 
     def _validate_resource_limits(
         self,
+        db: Session,
         user: User,
         cpu_limit: float,
         ram_limit_gb: int,
         storage_quota_gb: int,
         gpu_mode: str,
+        exclude_container_id: int | None = None,
     ) -> None:
-        """Ensure requested container resources stay within the owner's account quotas."""
-        if cpu_limit > user.max_cpu_cores:
+        """Ensure aggregate container resources across all of the user's containers stay within quotas."""
+        query = db.query(ContainerInstance).filter(ContainerInstance.user_id == user.id)
+        if exclude_container_id is not None:
+            query = query.filter(ContainerInstance.id != exclude_container_id)
+        existing_containers = query.all()
+
+        used_cpu = round(sum(c.cpu_limit for c in existing_containers), 2)
+        used_ram = sum(c.ram_limit_gb for c in existing_containers)
+        used_storage = sum(c.storage_quota_gb for c in existing_containers)
+
+        total_cpu = round(used_cpu + cpu_limit, 2)
+        total_ram = used_ram + ram_limit_gb
+        total_storage = used_storage + storage_quota_gb
+
+        if total_cpu > user.max_cpu_cores:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"CPU 配額 ({cpu_limit}) 超過使用者上限 ({user.max_cpu_cores} cores)",
+                detail=(
+                    f"CPU 總配額 ({total_cpu} cores) 將超過使用者上限 ({user.max_cpu_cores} cores，"
+                    f"名下既有容器已佔 {used_cpu} cores)"
+                ),
             )
-        if ram_limit_gb > user.max_ram_gb:
+        if total_ram > user.max_ram_gb:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"RAM 配額 ({ram_limit_gb} GB) 超過使用者上限 ({user.max_ram_gb} GB)",
+                detail=(
+                    f"RAM 總配額 ({total_ram} GB) 將超過使用者上限 ({user.max_ram_gb} GB，"
+                    f"名下既有容器已佔 {used_ram} GB)"
+                ),
             )
-        if storage_quota_gb > user.max_storage_gb:
+        if total_storage > user.max_storage_gb:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"儲存配額 ({storage_quota_gb} GB) 超過使用者上限 ({user.max_storage_gb} GB)",
+                detail=(
+                    f"儲存總配額 ({total_storage} GB) 將超過使用者上限 ({user.max_storage_gb} GB，"
+                    f"名下既有容器已佔 {used_storage} GB)"
+                ),
             )
         if gpu_mode != "none" and not user.allow_gpu:
             raise HTTPException(
@@ -133,8 +159,9 @@ class ContainerManager:
                 detail="該使用者目前未被授權使用 GPU 資源",
             )
 
-    def validate_user_quotas(self, user: User, payload: ContainerCreate) -> None:
+    def validate_user_quotas(self, db: Session, user: User, payload: ContainerCreate) -> None:
         self._validate_resource_limits(
+            db=db,
             user=user,
             cpu_limit=payload.cpu_limit,
             ram_limit_gb=payload.ram_limit_gb,
@@ -155,7 +182,7 @@ class ContainerManager:
         if existing:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"容器名稱 '{payload.name}' 已存在")
 
-        self.validate_user_quotas(user, payload)
+        self.validate_user_quotas(db, user, payload)
         self.check_gpu_conflict(db, payload.gpu_mode)
 
         ports_needed = 1  # extra_port (e.g. TensorBoard)
@@ -373,7 +400,74 @@ class ContainerManager:
                 detail=f"Docker 建立容器失敗：{exc}",
             ) from exc
 
+    def reconcile_containers(self, db: Session) -> dict[str, int]:
+        """Synchronize SQLite container statuses against actual Docker Engine state."""
+        if self.get_mode() != "real" or not self._docker_client:
+            return {"checked": 0, "updated": 0, "missing": 0}
+
+        try:
+            docker_list = self._docker_client.containers.list(all=True)
+        except Exception:
+            return {"checked": 0, "updated": 0, "missing": 0}
+
+        by_id: dict[str, object] = {}
+        by_name: dict[str, object] = {}
+        for dc in docker_list:
+            short_id = getattr(dc, "id", "")[:12]
+            if short_id:
+                by_id[short_id] = dc
+            name = getattr(dc, "name", "")
+            if name:
+                by_name[name] = dc
+
+        instances = db.query(ContainerInstance).all()
+        updated = 0
+        missing = 0
+        for inst in instances:
+            dc = by_id.get(inst.container_id) or by_name.get(inst.name)
+            if dc is None:
+                if inst.status != "missing":
+                    inst.status = "missing"
+                    updated += 1
+                missing += 1
+                continue
+
+            short_id = getattr(dc, "id", "")[:12]
+            if short_id and inst.container_id != short_id:
+                inst.container_id = short_id
+                updated += 1
+
+            raw_status = getattr(dc, "status", "exited")
+            if raw_status == "running":
+                target_status = "running"
+            elif raw_status == "restarting":
+                target_status = "restarting"
+            else:
+                target_status = "stopped"
+
+            if inst.status != target_status:
+                inst.status = target_status
+                if target_status == "running" and inst.last_started_at is None:
+                    inst.last_started_at = datetime.now(timezone.utc)
+                updated += 1
+
+        if updated > 0:
+            db.commit()
+        self._last_reconcile_at = time.monotonic()
+        return {"checked": len(instances), "updated": updated, "missing": missing}
+
+    def reconcile_if_needed(self, db: Session, min_interval_sec: float = 5.0) -> None:
+        if self.get_mode() != "real" or not self._docker_client:
+            return
+        if time.monotonic() - self._last_reconcile_at >= min_interval_sec:
+            self.reconcile_containers(db)
+
     def start_container(self, db: Session, instance: ContainerInstance) -> ContainerInstance:
+        if instance.status == "missing":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="找不到宿主機對應的 Docker 容器（可能已被手動刪除），請移除紀錄後重新建立",
+            )
         if instance.status == "running":
             return instance
 
@@ -383,6 +477,13 @@ class ContainerManager:
                 c = self._docker_client.containers.get(instance.container_id)
                 c.start()
             except Exception as exc:
+                if "NotFound" in type(exc).__name__ or "404" in str(exc):
+                    instance.status = "missing"
+                    db.commit()
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="找不到宿主機對應的 Docker 容器（可能已被手動刪除），請移除紀錄後重新建立",
+                    ) from exc
                 raise HTTPException(status_code=500, detail=f"Docker 啟動容器失敗：{exc}") from exc
 
         instance.status = "running"
@@ -394,12 +495,19 @@ class ContainerManager:
     def stop_container(self, db: Session, instance: ContainerInstance) -> ContainerInstance:
         if instance.status == "stopped":
             return instance
+        if instance.status == "missing":
+            return instance
 
         if self.get_mode() == "real" and self._docker_client:
             try:
                 c = self._docker_client.containers.get(instance.container_id)
                 c.stop(timeout=10)
             except Exception as exc:
+                if "NotFound" in type(exc).__name__ or "404" in str(exc):
+                    instance.status = "missing"
+                    db.commit()
+                    db.refresh(instance)
+                    return instance
                 raise HTTPException(status_code=500, detail=f"Docker 停止容器失敗：{exc}") from exc
 
         instance.status = "stopped"
@@ -408,12 +516,24 @@ class ContainerManager:
         return instance
 
     def restart_container(self, db: Session, instance: ContainerInstance) -> ContainerInstance:
+        if instance.status == "missing":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="找不到宿主機對應的 Docker 容器（可能已被手動刪除），請移除紀錄後重新建立",
+            )
         self.check_gpu_conflict(db, instance.gpu_mode, exclude_container_id=instance.id)
         if self.get_mode() == "real" and self._docker_client:
             try:
                 c = self._docker_client.containers.get(instance.container_id)
                 c.restart(timeout=10)
             except Exception as exc:
+                if "NotFound" in type(exc).__name__ or "404" in str(exc):
+                    instance.status = "missing"
+                    db.commit()
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="找不到宿主機對應的 Docker 容器（可能已被手動刪除），請移除紀錄後重新建立",
+                    ) from exc
                 raise HTTPException(status_code=500, detail=f"Docker 重啟容器失敗：{exc}") from exc
 
         instance.status = "running"
@@ -437,11 +557,13 @@ class ContainerManager:
         new_notes = payload.notes if payload.notes is not None else instance.notes
 
         self._validate_resource_limits(
+            db=db,
             user=instance.owner,
             cpu_limit=new_cpu,
             ram_limit_gb=new_ram,
             storage_quota_gb=new_storage,
             gpu_mode=new_gpu,
+            exclude_container_id=instance.id,
         )
 
         if self.get_mode() == "real" and (instance.gpu_mode == "none") != (new_gpu == "none"):
@@ -692,6 +814,77 @@ class ContainerManager:
         threading.Thread(target=_worker, daemon=True).start()
         return False
 
+    def _read_proc_listening_ports(self, pid: int) -> set[int] | None:
+        """Read listening TCP ports directly from /proc/<pid>/net/tcp* (requires pid=host)."""
+        if pid <= 0:
+            return None
+        ports: set[int] = set()
+        read_any = False
+        for table in ("tcp", "tcp6"):
+            path = f"/proc/{pid}/net/{table}"
+            if not os.path.exists(path):
+                continue
+            try:
+                with open(path, encoding="utf-8") as fp:
+                    lines = fp.readlines()[1:]
+                read_any = True
+                for line in lines:
+                    cols = line.split()
+                    if len(cols) >= 4 and cols[3] == "0A":
+                        _, port_hex = cols[1].split(":", 1)
+                        ports.add(int(port_hex, 16))
+            except OSError:
+                continue
+        return ports if read_any else None
+
+    def _tcp_port_open(self, host: str, port: int, timeout: float = 0.15) -> bool:
+        try:
+            with socket.create_connection((host, port), timeout=timeout):
+                return True
+        except OSError:
+            return False
+
+    def probe_container_services(self, instance: ContainerInstance) -> tuple[bool, bool, bool]:
+        """Check whether sshd (:22), JupyterLab (:8888), and code-server (:8080) are listening."""
+        if instance.status != "running":
+            return False, False, False
+
+        if self.get_mode() != "real" or not self._docker_client:
+            return (
+                bool(instance.ssh_port),
+                bool(instance.jupyter_port),
+                bool(instance.codeserver_port),
+            )
+
+        try:
+            c = self._docker_client.containers.get(instance.container_id)
+            attrs = getattr(c, "attrs", {}) or {}
+            pid = int((attrs.get("State") or {}).get("Pid") or 0)
+            listening = self._read_proc_listening_ports(pid)
+            if listening is not None:
+                return (
+                    bool(instance.ssh_port) and 22 in listening,
+                    bool(instance.jupyter_port) and 8888 in listening,
+                    bool(instance.codeserver_port) and 8080 in listening,
+                )
+
+            net_settings = attrs.get("NetworkSettings") or {}
+            target_ip = net_settings.get("IPAddress") or ""
+            if target_ip:
+                return (
+                    bool(instance.ssh_port) and self._tcp_port_open(target_ip, 22),
+                    bool(instance.jupyter_port) and self._tcp_port_open(target_ip, 8888),
+                    bool(instance.codeserver_port) and self._tcp_port_open(target_ip, 8080),
+                )
+        except Exception:
+            return False, False, False
+
+        return (
+            bool(instance.ssh_port) and self._tcp_port_open("127.0.0.1", instance.ssh_port),
+            bool(instance.jupyter_port) and self._tcp_port_open("127.0.0.1", instance.jupyter_port),
+            bool(instance.codeserver_port) and self._tcp_port_open("127.0.0.1", instance.codeserver_port),
+        )
+
     def to_schema(self, instance: ContainerInstance) -> ContainerOut:
         host = self.settings.host_public_address
         ssh_cmd = f"ssh -p {instance.ssh_port} root@{host}" if instance.ssh_port else None
@@ -702,6 +895,14 @@ class ContainerManager:
         )
         codeserver_url = f"http://{host}:{instance.codeserver_port}" if instance.codeserver_port else None
         tensorboard_url = f"http://{host}:{instance.extra_port}" if instance.extra_port else None
+
+        ssh_ready, jupyter_ready, codeserver_ready = self.probe_container_services(instance)
+        services_ready = (
+            instance.status == "running"
+            and (not instance.ssh_port or ssh_ready)
+            and (not instance.jupyter_port or jupyter_ready)
+            and (not instance.codeserver_port or codeserver_ready)
+        )
 
         mode = "real" if self.get_mode() == "real" else "simulation"
         return ContainerOut(
@@ -741,6 +942,10 @@ class ContainerManager:
                 jupyter_token=instance.jupyter_token,
                 workspace_path=f"{self.settings.host_workspace_root}/{instance.owner.username}/{instance.name}",
                 datasets_path=self.settings.host_datasets_root if instance.mount_datasets else None,
+                ssh_ready=ssh_ready,
+                jupyter_ready=jupyter_ready,
+                codeserver_ready=codeserver_ready,
+                services_ready=services_ready,
             ),
         )
 

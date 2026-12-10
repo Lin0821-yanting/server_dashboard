@@ -60,6 +60,11 @@ export function ContainerCard({
   const [copiedSsh, setCopiedSsh] = useState(false);
   const [copiedPw, setCopiedPw] = useState(false);
   const isRunning = container.status === "running";
+  const isRestarting = container.status === "restarting";
+  const isMissing = container.status === "missing";
+  const sshReady = container.connections.ssh_ready ?? isRunning;
+  const jupyterReady = container.connections.jupyter_ready ?? isRunning;
+  const codeserverReady = container.connections.codeserver_ready ?? isRunning;
   const gpuBadge = GPU_MODE_LABEL[container.gpu_mode] ?? GPU_MODE_LABEL.none;
 
   const copySsh = async () => {
@@ -111,10 +116,20 @@ export function ContainerCard({
             className={`px-2.5 py-1 rounded-full text-xs font-medium border ${
               isRunning
                 ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
+                : isRestarting
+                ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                : isMissing
+                ? "bg-rose-500/15 text-rose-300 border-rose-500/30"
                 : "bg-slate-800 text-slate-400 border-slate-700"
             }`}
           >
-            {isRunning ? "運行中" : "已停止"}
+            {isRunning
+              ? "運行中"
+              : isRestarting
+              ? "重啟中"
+              : isMissing
+              ? "宿主機已遺失"
+              : "已停止"}
           </span>
         </div>
       </div>
@@ -146,30 +161,55 @@ export function ContainerCard({
 
       {/* Connection Entrypoints */}
       <div className="rounded-lg bg-slate-950/70 border border-slate-800/80 p-3 space-y-2.5">
-        <div className="text-xs font-medium text-slate-400">可開發環境連線入口</div>
+        <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-400">
+          <span>可開發環境連線入口</span>
+          {isRunning && !(container.connections.services_ready ?? true) && (
+            <span className="text-[11px] text-amber-300">部分服務初始化中（自動偵測）</span>
+          )}
+        </div>
         {container.connections.ssh_command && (
           <div className="flex items-center justify-between gap-2 bg-slate-900 rounded-md px-3 py-2 border border-slate-800">
             <div className="flex items-center gap-2 min-w-0">
               <Terminal className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-              <code translate="no" className="text-xs text-sky-300 truncate">
-                {container.connections.ssh_command}
-              </code>
+              {!isRunning || sshReady ? (
+                <code translate="no" className="text-xs text-sky-300 truncate">
+                  {container.connections.ssh_command}
+                </code>
+              ) : (
+                <span className="text-xs text-amber-300 truncate">
+                  SSH 服務 (:{container.ssh_port}) 正在啟動監聽中，請稍候...
+                </span>
+              )}
             </div>
-            <button
-              type="button"
-              translate="no"
-              onClick={() => void copySsh()}
-              className="shrink-0 flex items-center gap-1 text-xs text-slate-300 hover:text-white px-2 py-1 rounded bg-slate-800 cursor-pointer"
-            >
-              <span className="inline-flex items-center">
-                {copiedSsh ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" />
-                )}
-              </span>
-              <span>{copiedSsh ? "已複製" : "複製"}</span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {isRunning && (
+                <span
+                  className={`text-[10px] px-1.5 py-0.5 rounded border ${
+                    sshReady
+                      ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                      : "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                  }`}
+                >
+                  {sshReady ? "就緒" : "啟動中"}
+                </span>
+              )}
+              <button
+                type="button"
+                translate="no"
+                disabled={isRunning && !sshReady}
+                onClick={() => void copySsh()}
+                className="shrink-0 flex items-center gap-1 text-xs text-slate-300 hover:text-white disabled:opacity-40 px-2 py-1 rounded bg-slate-800 cursor-pointer"
+              >
+                <span className="inline-flex items-center">
+                  {copiedSsh ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </span>
+                <span>{copiedSsh ? "已複製" : "複製"}</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -219,17 +259,22 @@ export function ContainerCard({
               </Link>
             ) : (
               <a
-                href={isRunning ? container.connections.jupyter_url : undefined}
+                href={isRunning && jupyterReady ? container.connections.jupyter_url : undefined}
                 target="_blank"
                 rel="noreferrer"
+                onClick={(e) => {
+                  if (!isRunning || !jupyterReady) e.preventDefault();
+                }}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border transition-colors ${
-                  isRunning
+                  isRunning && jupyterReady
                     ? "bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25"
                     : "bg-slate-800/50 text-slate-500 border-slate-800 pointer-events-none"
                 }`}
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                JupyterLab (:{container.jupyter_port})
+                {isRunning && !jupyterReady
+                  ? `JupyterLab 啟動中 (:${container.jupyter_port})`
+                  : `JupyterLab (:${container.jupyter_port})`}
               </a>
             ))}
           {container.connections.codeserver_url &&
@@ -250,17 +295,22 @@ export function ContainerCard({
               </Link>
             ) : (
               <a
-                href={isRunning ? container.connections.codeserver_url : undefined}
+                href={isRunning && codeserverReady ? container.connections.codeserver_url : undefined}
                 target="_blank"
                 rel="noreferrer"
+                onClick={(e) => {
+                  if (!isRunning || !codeserverReady) e.preventDefault();
+                }}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border transition-colors ${
-                  isRunning
+                  isRunning && codeserverReady
                     ? "bg-indigo-500/15 text-indigo-300 border-indigo-500/30 hover:bg-indigo-500/25"
                     : "bg-slate-800/50 text-slate-500 border-slate-800 pointer-events-none"
                 }`}
               >
                 <Code2 className="w-3.5 h-3.5" />
-                Web VS Code (:{container.codeserver_port})
+                {isRunning && !codeserverReady
+                  ? `Web VS Code 初始化中 (:${container.codeserver_port})`
+                  : `Web VS Code (:${container.codeserver_port})`}
               </a>
             ))}
           {container.connections.tensorboard_url && (
@@ -276,7 +326,7 @@ export function ContainerCard({
         <div className="flex items-center gap-2">
           {!isRunning ? (
             <button
-              disabled={busy}
+              disabled={busy || isMissing}
               onClick={() => onStart(container.id)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white cursor-pointer"
             >
@@ -294,7 +344,7 @@ export function ContainerCard({
             </button>
           )}
           <button
-            disabled={busy}
+            disabled={busy || isMissing}
             onClick={() => onRestart(container.id)}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 cursor-pointer"
           >

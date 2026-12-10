@@ -2,6 +2,20 @@
 
 本專案採用 [Semantic Versioning (SemVer)](https://semver.org/) 語意化版本規範。
 
+## [0.6.0] - 2026-12-10
+### Added & Fixed (P0 可靠性與真實環境防呆)
+- **Docker 狀態背景同步（Reconcile）**：
+  - 後端新增 `container_manager.reconcile_containers` 與每 15 秒背景對帳任務 `_docker_reconcile_loop`（並於容器列表／單筆查詢自動節流對帳），當工作站容器在終端機被手動停用、重啟、意外崩潰或刪除時，平台狀態會自動同步為 `running` / `restarting` / `stopped` / `missing`。
+- **容器服務就緒偵測（Port Listening Probe）**：
+  - `ContainerConnectionInfo` 新增 `ssh_ready`、`jupyter_ready`、`codeserver_ready`、`services_ready` 狀態欄位；真實環境下透過 `pid: "host"` 直接檢查容器 `/proc/<pid>/net/tcp*` 監聽埠（`22` / `8888` / `8080`）並提供 TCP 備援探測。
+  - 前端 [ContainerCard](frontend/src/components/ContainerCard.tsx) 僅在對應服務實際就緒監聽後才開放連線與複製按鈕，未就緒時顯示「啟動中 / 初始化中」提示並每 4 秒自動無感輪詢更新。
+- **預建自製基礎映像檔範本（[docker/lab-base.Dockerfile](docker/lab-base.Dockerfile)）**：
+  - 預先封裝 `openssh-server`、`jupyterlab`、`code-server`、`git`、`vim`、`htop`、`tmux` 於 `pytorch/pytorch:2.7.1-cuda12.8-cudnn9-devel` 之上，避免每次開機現場 `apt-get + curl` 等待。
+- **使用者總量配額檢查修補**：
+  - `_validate_resource_limits` 改為加總該使用者名下**所有既有容器**的 CPU、RAM 與儲存空間配額（更新既有容器時自動排除自身），徹底防止透過建立多個容器繞過帳號總上限，並於 `UserSummary` 與建立容器視窗顯示已分配配額總計。
+- **預設 `admin123` 強制改密提醒**：
+  - `UserSummary` 回傳 `must_change_password` 旗標，若預設管理者帳號仍使用系統預設密碼，全站頂部將常駐安全警告橫幅並提供一鍵彈窗改密功能（同時禁止將預設帳號改回系統預設密碼）。
+
 ## [0.5.1] - 2026-12-10
 ### Fixed
 - 修正左側導覽列在內容較長的頁面（如「即時狀態儀表板」、「映像檔模板管理」、「系統稽核日誌」）會被整頁高度往下撐開，導致左下角帳號資訊與「登出系統」按鈕被推到畫面最底端看不見的問題：

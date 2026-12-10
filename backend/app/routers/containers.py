@@ -26,6 +26,7 @@ def list_containers(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    container_manager.reconcile_if_needed(db)
     query = db.query(ContainerInstance)
     if current_user.role != "admin" or not all_users:
         query = query.filter(ContainerInstance.user_id == current_user.id)
@@ -39,6 +40,7 @@ def get_container(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    container_manager.reconcile_if_needed(db)
     instance = _get_accessible_container(db, container_id, current_user)
     return container_manager.to_schema(instance)
 
