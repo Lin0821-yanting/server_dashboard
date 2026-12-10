@@ -323,3 +323,57 @@ class AuditLogPageOut(BaseModel):
     total_pages: int
     users: list[str]
     actions: list[str]
+
+
+class ContainerStatsOut(BaseModel):
+    container_id: int
+    container_name: str
+    mode: Literal["real", "simulation"]
+    status: str
+    cpu_percent: float
+    cpu_limit: float
+    ram_used_gb: float
+    ram_limit_gb: int
+    ram_percent: float
+    gpu_vram_used_mb: int
+    net_rx_mb: float
+    net_tx_mb: float
+    pids: int
+    timestamp: datetime
+
+
+class NotificationConfigOut(BaseModel):
+    webhook_url: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password_set: bool = False
+    smtp_use_tls: bool = True
+    email_from: str = ""
+    email_to: str = ""
+    notify_gpu_idle: bool = True
+    notify_storage_over: bool = True
+
+
+class NotificationConfigUpdate(BaseModel):
+    webhook_url: str | None = None
+    smtp_host: str | None = None
+    smtp_port: int | None = Field(default=None, ge=1, le=65535)
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_use_tls: bool | None = None
+    email_from: str | None = None
+    email_to: str | None = None
+    notify_gpu_idle: bool | None = None
+    notify_storage_over: bool | None = None
+
+
+class NotificationChannelResult(BaseModel):
+    enabled: bool
+    ok: bool
+    detail: str
+
+
+class NotificationTestOut(BaseModel):
+    webhook: NotificationChannelResult
+    email: NotificationChannelResult

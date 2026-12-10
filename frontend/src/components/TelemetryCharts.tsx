@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import type { MetricPoint } from "../types";
 
-interface ChartSeries {
+export interface ChartSeries {
   key: string;
   label: string;
   unit?: string;
@@ -43,7 +43,7 @@ function formatTimeLabel(iso: string, showDate: boolean): string {
   });
 }
 
-function TimeSeriesCard({
+export function TimeSeriesCard({
   title,
   unit,
   points,

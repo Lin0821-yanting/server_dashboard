@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, AlertTriangle, CheckCircle2, Flame, LayoutGrid, LineChart, Monitor, RefreshCw } from "lucide-react";
+import { Activity, AlertTriangle, Bell, CheckCircle2, Flame, LayoutGrid, LineChart, Monitor, RefreshCw } from "lucide-react";
 import { api, createMonitorWebSocket, getStoredToken } from "../api/client";
+import { NotificationSettingsModal } from "../components/NotificationSettingsModal";
 import { ResourceCharts } from "../components/ResourceCharts";
 import { TelemetryCharts } from "../components/TelemetryCharts";
 import { useAuth } from "../context/AuthContext";
@@ -61,6 +62,7 @@ export function DashboardPage() {
   const [viewMode, setViewMode] = useState<DashboardViewMode>(loadSavedViewMode);
   const [chartRange, setChartRange] = useState<HistoryRange>("live");
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [showNotifications, setShowNotifications] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleViewModeChange = (mode: DashboardViewMode) => {
@@ -201,9 +203,21 @@ export function DashboardPage() {
           </p>
         </div>
 
-        <div className={`inline-flex items-center gap-2 px-4 py-2 rounded-full border text-sm font-medium ${badge.cls}`}>
-          <BadgeIcon className="w-4 h-4" />
-          {displayStateLabel}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {user?.role === "admin" && (
+            <button
+              type="button"
+              onClick={() => setShowNotifications(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full border border-slate-700 bg-slate-900/90 hover:bg-slate-800 text-xs font-medium text-slate-200 cursor-pointer"
+            >
+              <Bell className="w-3.5 h-3.5 text-indigo-400" />
+              通知設定
+            </button>
+          )}
+          <div className={`inline-flex items-center gap-2 px-4 py-2 rounded-full border text-sm font-medium ${badge.cls}`}>
+            <BadgeIcon className="w-4 h-4" />
+            {displayStateLabel}
+          </div>
         </div>
       </div>
 
@@ -427,6 +441,9 @@ export function DashboardPage() {
             目前偵測不到本機 Docker Engine 或 NVIDIA NVML 驅動，系統自動以「模擬模式」呈現 RTX 4500 與容器狀態（CPU / RAM / 磁碟仍為本機真實數據）。部署至 Ubuntu 工作站後將自動切換為即時 Docker + GPU 控制。
           </span>
         </div>
+      )}
+      {showNotifications && (
+        <NotificationSettingsModal onClose={() => setShowNotifications(false)} />
       )}
     </div>
   );

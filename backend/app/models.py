@@ -113,3 +113,20 @@ class MetricSample(Base):
     gpu_vram_free_mb: Mapped[int] = mapped_column(Integer, nullable=False)
     gpu_vram_total_mb: Mapped[int] = mapped_column(Integer, nullable=False)
     gpu_temp_c: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
+class NotificationSetting(Base):
+    __tablename__ = "notification_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    webhook_url: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    smtp_host: Mapped[str] = mapped_column(String(256), default="", nullable=False)
+    smtp_port: Mapped[int] = mapped_column(Integer, default=587, nullable=False)
+    smtp_username: Mapped[str] = mapped_column(String(256), default="", nullable=False)
+    smtp_password: Mapped[str] = mapped_column(String(256), default="", nullable=False)
+    smtp_use_tls: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    email_from: Mapped[str] = mapped_column(String(256), default="", nullable=False)
+    email_to: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    notify_gpu_idle: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    notify_storage_over: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)

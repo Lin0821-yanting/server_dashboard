@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import math
 import os
 import secrets
 import socket
@@ -9,7 +10,13 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..models import ContainerInstance, ImageTemplate, User
-from ..schemas import ContainerConnectionInfo, ContainerCreate, ContainerOut, ContainerUpdate
+from ..schemas import (
+    ContainerConnectionInfo,
+    ContainerCreate,
+    ContainerOut,
+    ContainerStatsOut,
+    ContainerUpdate,
+)
 from .notifier import alert_notifier
 from .storage import storage_service
 
@@ -683,6 +690,143 @@ class ContainerManager:
             lines.append(f"[Service] code-server running on port 8080 -> host:{instance.codeserver_port}")
         lines.append(f"[Status] Current state: {instance.status} (last_started_at={started})")
         return "\n".join(lines)
+
+    def get_live_docker_container(self, instance: ContainerInstance):
+        if self.get_mode() != "real" or not self._docker_client:
+            return None
+        try:
+            return self._docker_client.containers.get(instance.container_id)
+        except Exception:
+            return None
+
+    def _read_container_gpu_vram_mb(self, short_container_id: str) -> int:
+        try:
+            import pynvml
+
+            pynvml.nvmlInit()
+            count = pynvml.nvmlDeviceGetCount()
+            total_mb = 0
+            for idx in range(count):
+                handle = pynvml.nvmlDeviceGetHandleByIndex(idx)
+                for proc in pynvml.nvmlDeviceGetComputeRunningProcesses(handle):
+                    cgroup_path = f"/proc/{proc.pid}/cgroup"
+                    try:
+                        with open(cgroup_path, "r", encoding="utf-8") as fh:
+                            if short_container_id in fh.read():
+                                total_mb += int((proc.usedGpuMemory or 0) / (1024 * 1024))
+                    except OSError:
+                        continue
+            return total_mb
+        except Exception:
+            return 0
+
+    def get_container_stats(self, instance: ContainerInstance) -> ContainerStatsOut:
+        """Return instantaneous CPU, RAM, network I/O, PIDs, and GPU VRAM metrics for a single container."""
+        now = datetime.now(timezone.utc)
+        mode: str = "real" if self.get_mode() == "real" else "simulation"
+
+        if instance.status != "running":
+            return ContainerStatsOut(
+                container_id=instance.id,
+                container_name=instance.name,
+                mode="real" if mode == "real" else "simulation",
+                status=instance.status,
+                cpu_percent=0.0,
+                cpu_limit=instance.cpu_limit,
+                ram_used_gb=0.0,
+                ram_limit_gb=instance.ram_limit_gb,
+                ram_percent=0.0,
+                gpu_vram_used_mb=0,
+                net_rx_mb=0.0,
+                net_tx_mb=0.0,
+                pids=0,
+                timestamp=now,
+            )
+
+        if mode == "real" and self._docker_client:
+            try:
+                c = self._docker_client.containers.get(instance.container_id)
+                raw = c.stats(stream=False)
+
+                cpu_stats = raw.get("cpu_stats") or {}
+                precpu = raw.get("precpu_stats") or {}
+                cpu_delta = (cpu_stats.get("cpu_usage") or {}).get("total_usage", 0) - (
+                    (precpu.get("cpu_usage") or {}).get("total_usage", 0)
+                )
+                sys_delta = cpu_stats.get("system_cpu_usage", 0) - precpu.get("system_cpu_usage", 0)
+                online_cpus = cpu_stats.get("online_cpus") or len(
+                    (cpu_stats.get("cpu_usage") or {}).get("percpu_usage") or []
+                ) or 1
+                cpu_percent = 0.0
+                if sys_delta > 0 and cpu_delta > 0:
+                    host_pct = (cpu_delta / sys_delta) * online_cpus * 100.0
+                    # Express relative to container's assigned CPU quota (capped sensibly for spikes)
+                    cpu_percent = round(min(100.0, (host_pct / max(instance.cpu_limit * 100.0, 1.0)) * 100.0), 1)
+
+                mem_stats = raw.get("memory_stats") or {}
+                mem_details = mem_stats.get("stats") or {}
+                cache_bytes = mem_details.get("inactive_file") or mem_details.get("cache") or 0
+                mem_used_bytes = max(0, (mem_stats.get("usage") or 0) - cache_bytes)
+                ram_used_gb = round(mem_used_bytes / (1024**3), 2)
+                ram_percent = round(
+                    min(100.0, (ram_used_gb / max(float(instance.ram_limit_gb), 0.1)) * 100.0), 1
+                )
+
+                networks = raw.get("networks") or {}
+                rx_bytes = sum((v or {}).get("rx_bytes", 0) for v in networks.values())
+                tx_bytes = sum((v or {}).get("tx_bytes", 0) for v in networks.values())
+                pids = int((raw.get("pids_stats") or {}).get("current") or 0)
+                gpu_vram_mb = (
+                    self._read_container_gpu_vram_mb(instance.container_id)
+                    if instance.gpu_mode != "none"
+                    else 0
+                )
+
+                return ContainerStatsOut(
+                    container_id=instance.id,
+                    container_name=instance.name,
+                    mode="real",
+                    status=instance.status,
+                    cpu_percent=cpu_percent,
+                    cpu_limit=instance.cpu_limit,
+                    ram_used_gb=ram_used_gb,
+                    ram_limit_gb=instance.ram_limit_gb,
+                    ram_percent=ram_percent,
+                    gpu_vram_used_mb=gpu_vram_mb,
+                    net_rx_mb=round(rx_bytes / (1024**2), 2),
+                    net_tx_mb=round(tx_bytes / (1024**2), 2),
+                    pids=pids,
+                    timestamp=now,
+                )
+            except Exception:
+                pass
+
+        # Simulation mode smooth telemetry curve
+        t = time.time() + instance.id * 1.7
+        cpu_base = 52.0 if instance.gpu_mode == "exclusive" else 28.0
+        cpu_pct = round(min(98.0, max(3.0, cpu_base + 14.0 * math.sin(t / 3.0))), 1)
+        ram_ratio = min(0.88, max(0.18, 0.42 + 0.08 * math.cos(t / 5.0)))
+        ram_used = round(instance.ram_limit_gb * ram_ratio, 2)
+        ram_pct = round((ram_used / max(instance.ram_limit_gb, 1)) * 100.0, 1)
+        vram = (
+            14800 if instance.gpu_mode == "exclusive" else 4200 if instance.gpu_mode == "shared" else 0
+        )
+        return ContainerStatsOut(
+            container_id=instance.id,
+            container_name=instance.name,
+            mode="simulation",
+            status=instance.status,
+            cpu_percent=cpu_pct,
+            cpu_limit=instance.cpu_limit,
+            ram_used_gb=ram_used,
+            ram_limit_gb=instance.ram_limit_gb,
+            ram_percent=ram_pct,
+            gpu_vram_used_mb=vram,
+            net_rx_mb=round(120.4 + (t % 300) * 0.15, 2),
+            net_tx_mb=round(28.1 + (t % 300) * 0.04, 2),
+            pids=14 + (instance.id % 6),
+            timestamp=now,
+        )
 
     def image_exists(self, docker_image: str) -> bool:
         if self.get_mode() != "real" or not self._docker_client:

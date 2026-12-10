@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .auth import hash_password
 from .config import get_settings
 from .database import Base, SessionLocal, engine
-from .models import ImageTemplate, User
+from .models import ImageTemplate, NotificationSetting, User
 from .routers import audit, auth, containers, images, monitor, users
 from .services.container_mgr import container_manager
 from .services.monitor import resource_monitor
@@ -65,6 +65,21 @@ def seed_initial_data(db: Session) -> None:
     if db.query(ImageTemplate).count() == 0:
         for tpl in PRESET_IMAGES:
             db.add(ImageTemplate(**tpl))
+
+    if db.get(NotificationSetting, 1) is None:
+        db.add(
+            NotificationSetting(
+                id=1,
+                webhook_url=settings.alert_webhook_url,
+                smtp_host=settings.smtp_host,
+                smtp_port=settings.smtp_port,
+                smtp_username=settings.smtp_username,
+                smtp_password=settings.smtp_password,
+                smtp_use_tls=settings.smtp_use_tls,
+                email_from=settings.alert_email_from,
+                email_to=settings.alert_email_to,
+            )
+        )
 
     db.commit()
 
@@ -145,7 +160,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title=settings.app_name,
-        version="0.7.1",
+        version="0.8.0",
         description="實驗室工作站資源監控與 Docker/GPU 容器管理平台",
         lifespan=lifespan,
     )

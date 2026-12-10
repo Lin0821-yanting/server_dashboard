@@ -2,6 +2,20 @@
 
 本專案採用 [Semantic Versioning (SemVer)](https://semver.org/) 語意化版本規範。
 
+## [0.8.0] - 2026-12-10
+### Added (P2 體驗加值)
+- **容器即時 Log 串流（WebSocket）**：
+  - 後端新增 `WS /api/containers/{container_id}/logs/ws`，支援實機 Docker `logs(stream=True, follow=True)` 增量串流與模擬模式即時心跳輸出。
+  - 前端新增共用 [ContainerLogsModal.tsx](frontend/src/components/ContainerLogsModal.tsx)，提供即時串流／暫停切換、關鍵字即時過濾、自動捲動與一鍵複製。
+- **單一容器即時資源圖表**：
+  - 後端新增 `GET /api/containers/{container_id}/stats`（`ContainerStatsOut`），即時讀取該容器 CPU %、RAM GB、GPU VRAM MiB、PIDs 與網路 RX/TX MB。
+  - 容器卡片新增「即時資源」按鈕與 [ContainerStatsModal.tsx](frontend/src/components/ContainerStatsModal.tsx)（每 2 秒採樣並以互動式 SVG 折線圖繪製單容器資源走勢）。
+- **手機版響應式選單**：
+  - [Layout.tsx](frontend/src/components/Layout.tsx) 新增行動裝置頂部導覽列與滑出式側邊選單抽屜（`< 768px` 自動切換），桌面版保留固定側邊欄。
+- **通知整合管理介面（Discord / Slack Webhook & Email SMTP）**：
+  - 新增 `NotificationSetting` 資料表與 `/api/monitor/notifications`、`POST /api/monitor/notifications/test` API，擴充 [notifier.py](backend/app/services/notifier.py) 支援 `smtplib` Email 寄送與事件開關。
+  - 儀表板管理者頂部新增「通知設定」按鈕與 [NotificationSettingsModal.tsx](frontend/src/components/NotificationSettingsModal.tsx)，可直接於網頁設定並發送測試通知。
+
 ## [0.7.1] - 2026-12-10
 ### Improved
 - 區分「管理者端」與「使用者端」的儀表板／容器卡片提示稱謂：

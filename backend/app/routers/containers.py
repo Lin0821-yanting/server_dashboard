@@ -1,10 +1,13 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+import asyncio
+from datetime import datetime, timezone
+import threading
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
 from sqlalchemy.orm import Session
 
-from ..auth import get_current_user, require_admin
-from ..database import get_db
+from ..auth import get_current_user, get_current_user_ws, require_admin
+from ..database import SessionLocal, get_db
 from ..models import ContainerInstance, User
-from ..schemas import ContainerCreate, ContainerOut, ContainerUpdate
+from ..schemas import ContainerCreate, ContainerOut, ContainerStatsOut, ContainerUpdate
 from ..services.audit import record_audit
 from ..services.container_mgr import container_manager
 
@@ -122,6 +125,16 @@ def restart_container(
     return container_manager.to_schema(updated)
 
 
+@router.get("/{container_id}/stats", response_model=ContainerStatsOut)
+def get_container_stats(
+    container_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    instance = _get_accessible_container(db, container_id, current_user)
+    return container_manager.get_container_stats(instance)
+
+
 @router.get("/{container_id}/logs")
 def get_container_logs(
     container_id: int,
@@ -131,6 +144,94 @@ def get_container_logs(
 ):
     instance = _get_accessible_container(db, container_id, current_user)
     return {"container_name": instance.name, "logs": container_manager.get_logs(instance, tail=tail)}
+
+
+@router.websocket("/{container_id}/logs/ws")
+async def stream_container_logs(websocket: WebSocket, container_id: int):
+    token = websocket.query_params.get("token")
+    try:
+        tail = max(10, min(500, int(websocket.query_params.get("tail", "150"))))
+    except ValueError:
+        tail = 150
+
+    db = SessionLocal()
+    try:
+        try:
+            user = get_current_user_ws(token=token, db=db)
+        except Exception:
+            await websocket.close(code=4401)
+            return
+
+        instance = db.get(ContainerInstance, container_id)
+        if not instance:
+            await websocket.close(code=4404)
+            return
+        if user.role != "admin" and instance.user_id != user.id:
+            await websocket.close(code=4403)
+            return
+
+        cname = instance.name
+        cstatus = instance.status
+        docker_c = container_manager.get_live_docker_container(instance)
+        initial_text = "" if docker_c is not None else container_manager.get_logs(instance, tail=tail)
+    finally:
+        db.close()
+
+    await websocket.accept()
+    if docker_c is not None:
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[str | None] = asyncio.Queue()
+        stop_event = threading.Event()
+
+        def _reader() -> None:
+            try:
+                for chunk in docker_c.logs(stream=True, follow=True, tail=tail):
+                    if stop_event.is_set():
+                        break
+                    text = chunk.decode("utf-8", errors="replace")
+                    if text:
+                        loop.call_soon_threadsafe(queue.put_nowait, text)
+            except Exception as exc:
+                loop.call_soon_threadsafe(queue.put_nowait, f"\n[Log stream closed: {exc}]\n")
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, None)
+
+        threading.Thread(target=_reader, daemon=True).start()
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                lines = item.splitlines()
+                if lines:
+                    await websocket.send_json({"type": "append", "lines": lines})
+        except WebSocketDisconnect:
+            pass
+        finally:
+            stop_event.set()
+        return
+
+    # Simulation fallback log stream
+    try:
+        await websocket.send_json(
+            {"type": "snapshot", "lines": initial_text.splitlines() if initial_text else []}
+        )
+        step = 0
+        while True:
+            await asyncio.sleep(2.5)
+            step += 1
+            if cstatus == "running":
+                ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
+                await websocket.send_json(
+                    {
+                        "type": "append",
+                        "lines": [
+                            f"[{ts}] [{cname}] heartbeat: worker alive · step={step} · gpu_mem_ok"
+                        ],
+                    }
+                )
+    except WebSocketDisconnect:
+        pass
 
 
 @router.delete("/{container_id}", status_code=status.HTTP_204_NO_CONTENT)

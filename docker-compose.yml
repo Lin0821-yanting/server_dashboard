@@ -20,6 +20,13 @@ services:
       - GPU_IDLE_AUTO_STOP_MINUTES=${GPU_IDLE_AUTO_STOP_MINUTES:-60}
       - ENFORCE_STORAGE_QUOTA_ON_START=${ENFORCE_STORAGE_QUOTA_ON_START:-true}
       - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USERNAME=${SMTP_USERNAME:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_USE_TLS=${SMTP_USE_TLS:-true}
+      - ALERT_EMAIL_FROM=${ALERT_EMAIL_FROM:-}
+      - ALERT_EMAIL_TO=${ALERT_EMAIL_TO:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./data:/app/data

@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Box, HardDrive, KeyRound, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, Box, HardDrive, KeyRound, RefreshCw } from "lucide-react";
 import { api } from "../api/client";
 import { ContainerCard } from "../components/ContainerCard";
+import { ContainerLogsModal } from "../components/ContainerLogsModal";
+import { ContainerStatsModal } from "../components/ContainerStatsModal";
 import { useAuth } from "../context/AuthContext";
 import type { ContainerItem, StorageSummaryOut } from "../types";
 
@@ -12,7 +14,8 @@ export function MyEnvironmentsPage() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [logsModal, setLogsModal] = useState<{ name: string; logs: string } | null>(null);
+  const [logsContainer, setLogsContainer] = useState<ContainerItem | null>(null);
+  const [statsContainer, setStatsContainer] = useState<ContainerItem | null>(null);
   const [showPwForm, setShowPwForm] = useState(false);
   const [curPw, setCurPw] = useState("");
   const [newPw, setNewPw] = useState("");
@@ -68,13 +71,8 @@ export function MyEnvironmentsPage() {
     }
   };
 
-  const handleLogs = async (id: number) => {
-    try {
-      const res = await api.getContainerLogs(id);
-      setLogsModal({ name: res.container_name, logs: res.logs });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "無法讀取日誌");
-    }
+  const handleLogs = (item: ContainerItem) => {
+    setLogsContainer(item);
   };
 
   const handleChangePassword = async (e: React.FormEvent) => {
@@ -231,31 +229,25 @@ export function MyEnvironmentsPage() {
               onStart={(id) => void handleAction(id, "start")}
               onStop={(id) => void handleAction(id, "stop")}
               onRestart={(id) => void handleAction(id, "restart")}
-              onViewLogs={(id) => void handleLogs(id)}
+              onViewLogs={() => handleLogs(c)}
+              onViewStats={(item) => setStatsContainer(item)}
             />
           ))}
         </div>
       )}
 
-      {logsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-3xl rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
-              <span className="text-sm font-semibold text-slate-100">
-                容器日誌：{logsModal.name}
-              </span>
-              <button
-                onClick={() => setLogsModal(null)}
-                className="text-slate-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <pre className="p-5 text-xs font-mono text-emerald-300 bg-slate-950 overflow-x-auto max-h-[65vh] whitespace-pre-wrap">
-              {logsModal.logs}
-            </pre>
-          </div>
-        </div>
+      {logsContainer && (
+        <ContainerLogsModal
+          container={logsContainer}
+          onClose={() => setLogsContainer(null)}
+        />
+      )}
+
+      {statsContainer && (
+        <ContainerStatsModal
+          container={statsContainer}
+          onClose={() => setStatsContainer(null)}
+        />
       )}
     </div>
   );
