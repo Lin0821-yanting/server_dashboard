@@ -163,7 +163,7 @@ export function ContainerLogsModal({ container, onClose }: ContainerLogsModalPro
             <button
               type="button"
               onClick={onClose}
-              className="text-slate-400 hover:text-white cursor-pointer pl-1"
+              className="text-slate-400 hover:text-slate-100 cursor-pointer pl-1"
             >
               <X className="w-5 h-5" />
             </button>
@@ -172,7 +172,7 @@ export function ContainerLogsModal({ container, onClose }: ContainerLogsModalPro
 
         <pre
           ref={preRef}
-          className="p-5 text-xs font-mono text-emerald-300 bg-slate-950 overflow-auto flex-1 whitespace-pre-wrap leading-relaxed"
+          className="p-5 text-xs font-mono terminal-surface overflow-auto flex-1 whitespace-pre-wrap leading-relaxed"
         >
           {filteredLines.length > 0 ? filteredLines.join("\n") : "（目前尚無符合條件的日誌輸出）"}
         </pre>

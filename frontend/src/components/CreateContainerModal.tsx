@@ -77,7 +77,7 @@ export function CreateContainerModal({
       <div className="w-full max-w-xl rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl">
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800">
           <h2 className="text-lg font-semibold text-slate-100">分配開發容器與硬體資源</h2>
-          <button onClick={onClose} className="text-slate-400 hover:text-white cursor-pointer">
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-100 cursor-pointer">
             <X className="w-5 h-5" />
           </button>
         </div>

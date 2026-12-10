@@ -230,7 +230,7 @@ export function ContainerCard({
                 translate="no"
                 disabled={isRunning && !sshReady}
                 onClick={() => void copySsh()}
-                className="shrink-0 flex items-center gap-1 text-xs text-slate-300 hover:text-white disabled:opacity-40 px-2 py-1 rounded bg-slate-800 cursor-pointer"
+                className="shrink-0 flex items-center gap-1 text-xs text-slate-300 hover:text-slate-100 disabled:opacity-40 px-2 py-1 rounded bg-slate-800 cursor-pointer"
               >
                 <span className="inline-flex items-center">
                   {copiedSsh ? (
@@ -258,7 +258,7 @@ export function ContainerCard({
               type="button"
               translate="no"
               onClick={() => void copyPw()}
-              className="shrink-0 flex items-center gap-1 text-xs text-slate-300 hover:text-white px-2 py-1 rounded bg-slate-800 cursor-pointer"
+              className="shrink-0 flex items-center gap-1 text-xs text-slate-300 hover:text-slate-100 px-2 py-1 rounded bg-slate-800 cursor-pointer"
             >
               <span className="inline-flex items-center">
                 {copiedPw ? (

@@ -562,7 +562,7 @@ export function AdminUsersPage() {
               <button
                 type="button"
                 onClick={() => setEditingUser(null)}
-                className="text-slate-400 hover:text-white cursor-pointer"
+                className="text-slate-400 hover:text-slate-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>

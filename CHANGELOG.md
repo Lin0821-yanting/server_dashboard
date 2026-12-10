@@ -2,6 +2,16 @@
 
 本專案採用 [Semantic Versioning (SemVer)](https://semver.org/) 語意化版本規範。
 
+## [0.9.0] - 2026-12-10
+### Added & Improved
+- **四組介面背景色彩主題與即時切換（[ThemeContext.tsx](frontend/src/context/ThemeContext.tsx)、[ThemeSwitcher.tsx](frontend/src/components/ThemeSwitcher.tsx)）**：
+  - 提供 **極夜深藍（slate-dark）**、**純淨極黑（midnight）**、**明亮晨光（daylight）** 與 **護眼暖紙（warm-paper）** 四種主題，使用者選擇自動保存於 `localStorage`（`labws_theme`）。
+  - 於 [index.html](frontend/index.html) 首屏注入預載入腳本避免畫面閃爍，並於側邊導覽列與登入頁（[LoginPage.tsx](frontend/src/pages/LoginPage.tsx)）提供即時主題切換器。
+- **全站排版、圖表對比度與視覺層次優化（[index.css](frontend/src/index.css)）**：
+  - 透過 Tailwind CSS v4 語意化色彩變數自動映射亮/暗模式卡片陰影、高對比標籤色彩、微光背景漸層、毛玻璃導覽列與細緻捲軸樣式。
+  - 更新 [TelemetryCharts.tsx](frontend/src/components/TelemetryCharts.tsx) SVG 格線與座標文字改用 CSS 主題變數，並替日誌/終端輸出區塊加上獨立 `.terminal-surface` 深色保護樣式。
+  - 修正按鈕與彈窗關閉圖示在亮色主題下的對比與懸停文字顯示（如密碼警告按鈕改為白字、`hover:text-slate-100`）。
+
 ## [0.8.1] - 2026-12-10
 ### Fixed & Changed
 - **修正單一容器 GPU 顯存圖表游標與資料點對位偏移問題**：

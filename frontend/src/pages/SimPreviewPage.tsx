@@ -181,7 +181,7 @@ export function SimPreviewPage() {
               </button>
             </div>
 
-            <pre className="rounded-lg bg-slate-950 border border-slate-800 p-4 text-xs font-mono text-emerald-300 whitespace-pre-wrap min-h-[180px]">
+            <pre className="rounded-lg border p-4 text-xs font-mono terminal-surface whitespace-pre-wrap min-h-[180px]">
               {output}
             </pre>
           </div>

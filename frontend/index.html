@@ -1,11 +1,23 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-theme="slate-dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>LabWorkstation — 實驗室工作站資源與容器管理平台</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("labws_theme") || "slate-dark";
+          var allowed = ["slate-dark", "midnight", "daylight", "warm-paper"];
+          if (allowed.indexOf(t) === -1) t = "slate-dark";
+          document.documentElement.setAttribute("data-theme", t);
+          document.documentElement.style.colorScheme =
+            t === "daylight" || t === "warm-paper" ? "light" : "dark";
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-slate-950 text-slate-100 antialiased">
+  <body class="bg-slate-950 text-slate-100 antialiased selection:bg-indigo-500/25">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
