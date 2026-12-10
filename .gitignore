@@ -15,5 +15,6 @@ frontend/.vite/
 # Environment & Local Data
 .env
 data/
+nginx/certs/
 *.tar.gz
 *.log

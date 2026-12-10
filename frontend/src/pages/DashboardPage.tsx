@@ -179,6 +179,28 @@ export function DashboardPage() {
         </div>
       </div>
 
+      {status.gpu_idle_alerts && status.gpu_idle_alerts.length > 0 && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200 flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <div className="font-semibold text-amber-300">GPU 獨佔閒置超時警告</div>
+            {status.gpu_idle_alerts.map((msg) => (
+              <div key={msg}>{msg}</div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {status.storage_over_quota_users && status.storage_over_quota_users.length > 0 && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200 flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+          <div>
+            <span className="font-semibold text-rose-300">儲存空間超標鎖定警示：</span>
+            {status.storage_over_quota_users.join("、")} 已超出帳號配額，系統已限制其啟動／建立新容器。
+          </div>
+        </div>
+      )}
+
       {/* Resource Overview / Detailed Time-Series View */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">

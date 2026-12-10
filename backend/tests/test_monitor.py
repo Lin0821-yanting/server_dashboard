@@ -240,3 +240,74 @@ def test_monitor_record_sample_and_history(client):
     assert "gpu_util_percent" in pt
     assert "cpu_percent" in pt
 
+
+def test_gpu_idle_warning_and_auto_stop_policy(client):
+    from datetime import datetime, timedelta, timezone
+    from app.database import SessionLocal
+    from app.services.monitor import resource_monitor
+
+    admin_token = login_token(client, "admin", "admin123")
+    stu = client.post(
+        "/api/users",
+        headers=auth_headers(admin_token),
+        json={"username": "idle_user", "display_name": "Idle", "password": "password123", "allow_gpu": True},
+    )
+    assert stu.status_code == 201
+    uid = stu.json()["id"]
+    img_id = client.get("/api/images", headers=auth_headers(admin_token)).json()[0]["id"]
+
+    c_resp = client.post(
+        "/api/containers",
+        headers=auth_headers(admin_token),
+        json={
+            "name": "idle-exclusive-box",
+            "user_id": uid,
+            "image_id": img_id,
+            "cpu_limit": 4.0,
+            "ram_limit_gb": 16,
+            "shm_size_gb": 8,
+            "storage_quota_gb": 40,
+            "gpu_mode": "exclusive",
+        },
+    )
+    assert c_resp.status_code == 201
+    cid = c_resp.json()["id"]
+
+    from app.models import ContainerInstance
+
+    now_real = datetime.now(timezone.utc)
+    t0 = now_real - timedelta(minutes=40)
+    with SessionLocal() as db:
+        inst = db.get(ContainerInstance, cid)
+        assert inst is not None
+        inst.last_started_at = now_real - timedelta(minutes=45)
+        db.commit()
+
+        # First idle sample at t0 starts the idle timer
+        r1 = resource_monitor.evaluate_gpu_idle_policy(
+            db, gpu_util=0.0, active_container_ids=set(), now=t0
+        )
+        assert r1 == {"warned": 0, "stopped": 0}
+
+        # At real wall-clock now (40m later) -> warning triggered (>= 30m default), still running
+        r2 = resource_monitor.evaluate_gpu_idle_policy(
+            db, gpu_util=0.0, active_container_ids=set(), now=now_real
+        )
+        assert r2 == {"warned": 1, "stopped": 0}
+
+    # Verify warning surfaced in monitor/status and containers API
+    status_body = client.get("/api/monitor/status", headers=auth_headers(admin_token)).json()
+    assert any("idle-exclusive-box" in alert for alert in status_body["gpu_idle_alerts"])
+
+    # Verify auto-stop at t0 + 65 min (>= 60m default)
+    with SessionLocal() as db:
+        r3 = resource_monitor.evaluate_gpu_idle_policy(
+            db, gpu_util=0.0, active_container_ids=set(), now=t0 + timedelta(minutes=65)
+        )
+        assert r3["stopped"] == 1
+
+    c_after = client.get(f"/api/containers/{cid}", headers=auth_headers(admin_token)).json()
+    assert c_after["status"] == "stopped"
+    audit_actions = [a["action"] for a in client.get("/api/audit?limit=10", headers=auth_headers(admin_token)).json()]
+    assert "AUTO_STOP_IDLE_GPU" in audit_actions
+

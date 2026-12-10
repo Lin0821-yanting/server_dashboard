@@ -153,3 +153,21 @@ def test_student_first_login_password_alert_and_admin_reset(client):
     )
     assert reset_resp.status_code == 200
     assert reset_resp.json()["must_change_password"] is True
+
+
+def test_login_rate_limit_and_cors_whitelist(client):
+    from app.config import get_settings
+
+    settings = get_settings()
+    origins = settings.get_cors_origins()
+    assert "*" not in origins
+    assert "http://localhost:8080" in origins
+    assert "https://localhost:8444" in origins
+
+    for _ in range(settings.login_rate_limit_max_attempts):
+        bad = client.post("/api/auth/login", json={"username": "admin", "password": "wrong-password"})
+        assert bad.status_code == 401
+
+    blocked = client.post("/api/auth/login", json={"username": "admin", "password": "wrong-password"})
+    assert blocked.status_code == 429
+    assert int(blocked.headers["Retry-After"]) >= 1

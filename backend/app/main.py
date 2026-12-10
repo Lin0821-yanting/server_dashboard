@@ -82,6 +82,9 @@ def ensure_schema_migrations() -> None:
         if "ssh_password" not in cols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE containers ADD COLUMN ssh_password VARCHAR(64) NOT NULL DEFAULT ''"))
+        if "gpu_idle_since" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE containers ADD COLUMN gpu_idle_since DATETIME"))
     if "image_templates" in tables:
         img_cols = {c["name"] for c in inspector.get_columns("image_templates")}
         if "size_gb" not in img_cols:
@@ -95,6 +98,7 @@ async def _telemetry_sampler_loop() -> None:
             db = SessionLocal()
             try:
                 resource_monitor.record_sample(db)
+                resource_monitor.evaluate_gpu_idle_policy(db)
             finally:
                 db.close()
         except Exception:
@@ -141,14 +145,14 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title=settings.app_name,
-        version="0.6.1",
+        version="0.7.0",
         description="實驗室工作站資源監控與 Docker/GPU 容器管理平台",
         lifespan=lifespan,
     )
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=settings.get_cors_origins(),
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

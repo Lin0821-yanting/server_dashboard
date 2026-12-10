@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  AlertTriangle,
   Check,
   Code2,
   Copy,
@@ -65,6 +66,7 @@ export function ContainerCard({
   const sshReady = container.connections.ssh_ready ?? isRunning;
   const jupyterReady = container.connections.jupyter_ready ?? isRunning;
   const codeserverReady = container.connections.codeserver_ready ?? isRunning;
+  const isStorageOver = container.storage_used_gb > container.storage_quota_gb;
   const gpuBadge = GPU_MODE_LABEL[container.gpu_mode] ?? GPU_MODE_LABEL.none;
 
   const copySsh = async () => {
@@ -151,13 +153,35 @@ export function ContainerCard({
         <div className="rounded-lg bg-slate-950/60 border border-slate-800/80 px-3 py-2">
           <div className="text-slate-500">磁碟用量 / 配額</div>
           <div className="font-semibold text-slate-200 mt-0.5">
-            <span className={container.storage_used_gb > container.storage_quota_gb ? "text-rose-400" : ""}>
+            <span className={isStorageOver ? "text-rose-400" : ""}>
               {container.storage_used_gb}
             </span>{" "}
             / {container.storage_quota_gb} GB {container.mount_datasets ? "+ 資料集(RO)" : ""}
           </div>
         </div>
       </div>
+
+      {(container.gpu_idle_warning || isStorageOver) && (
+        <div className="space-y-1.5">
+          {container.gpu_idle_warning && (
+            <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>
+                GPU 獨佔已閒置 {container.gpu_idle_minutes ?? 0} 分鐘
+                {(container.gpu_auto_stop_minutes ?? 0) > 0
+                  ? `（連續閒置達 ${container.gpu_auto_stop_minutes} 分鐘將自動停止以釋放 GPU）`
+                  : ""}
+              </span>
+            </div>
+          )}
+          {isStorageOver && (
+            <div className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+              <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+              <span>工作區用量已超過容器儲存配額，重新啟動或新建容器將受限，請清理後再試。</span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Connection Entrypoints */}
       <div className="rounded-lg bg-slate-950/70 border border-slate-800/80 p-3 space-y-2.5">

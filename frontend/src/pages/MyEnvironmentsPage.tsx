@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Box, HardDrive, KeyRound, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, Box, HardDrive, KeyRound, RefreshCw, X } from "lucide-react";
 import { api } from "../api/client";
 import { ContainerCard } from "../components/ContainerCard";
 import { useAuth } from "../context/AuthContext";
@@ -159,6 +159,14 @@ export function MyEnvironmentsPage() {
               請將程式碼與模型權重存於容器內的 <code>/workspace</code>，避免寫入系統空間
             </span>
           </div>
+          {storage.me.is_over_quota && (
+            <div className="flex items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs text-rose-200 mt-2">
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>
+                您的個人儲存空間已超過配額上限，系統已鎖定啟動停止中的容器與新建容器功能；請清理暫存模型後按右上角「重新整理」或聯繫管理員調高配額。
+              </span>
+            </div>
+          )}
         </div>
       )}
 
