@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  Activity,
   AlertTriangle,
   Check,
   Code2,
@@ -27,6 +28,7 @@ interface ContainerCardProps {
   onStop: (id: number) => void;
   onRestart: (id: number) => void;
   onViewLogs: (id: number) => void;
+  onViewStats?: (container: ContainerItem) => void;
   onEdit?: (container: ContainerItem) => void;
   onDelete?: (id: number) => void;
 }
@@ -55,6 +57,7 @@ export function ContainerCard({
   onStop,
   onRestart,
   onViewLogs,
+  onViewStats,
   onEdit,
   onDelete,
 }: ContainerCardProps) {
@@ -385,8 +388,17 @@ export function ContainerCard({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
           >
             <FileText className="w-3.5 h-3.5" />
-            日誌
+            即時日誌
           </button>
+          {onViewStats && (
+            <button
+              onClick={() => onViewStats(container)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-sky-600/15 hover:bg-sky-600/30 text-sky-300 border border-sky-500/30 cursor-pointer"
+            >
+              <Activity className="w-3.5 h-3.5" />
+              即時資源
+            </button>
+          )}
           {onEdit && (
             <button
               disabled={busy}

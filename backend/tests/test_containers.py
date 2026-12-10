@@ -459,3 +459,46 @@ def test_storage_over_quota_blocks_container_start_and_create(client, monkeypatc
 
     status_body = client.get("/api/monitor/status", headers=auth_headers(admin_token)).json()
     assert any("@alice" in item for item in status_body["storage_over_quota_users"])
+
+
+def test_container_stats_and_live_logs_ws(client):
+    admin_token = login_token(client, "admin", "admin123")
+    alice_id = _create_student(client, admin_token, "alice", allow_gpu=True)
+    bob_id = _create_student(client, admin_token, "bob", allow_gpu=False)
+    image_id = client.get("/api/images", headers=auth_headers(admin_token)).json()[0]["id"]
+
+    c1 = client.post(
+        "/api/containers",
+        headers=auth_headers(admin_token),
+        json={
+            "name": "alice-stats-ws",
+            "user_id": alice_id,
+            "image_id": image_id,
+            "cpu_limit": 4.0,
+            "ram_limit_gb": 16,
+            "shm_size_gb": 8,
+            "storage_quota_gb": 40,
+            "gpu_mode": "shared",
+        },
+    ).json()
+    cid = c1["id"]
+
+    alice_token = login_token(client, "alice", "password123")
+    bob_token = login_token(client, "bob", "password123")
+
+    # Bob cannot read Alice's stats
+    assert client.get(f"/api/containers/{cid}/stats", headers=auth_headers(bob_token)).status_code == 403
+
+    # Alice can read stats snapshot
+    stats_resp = client.get(f"/api/containers/{cid}/stats", headers=auth_headers(alice_token))
+    assert stats_resp.status_code == 200
+    stats = stats_resp.json()
+    assert stats["container_name"] == "alice-stats-ws"
+    assert stats["ram_limit_gb"] == 16
+    assert stats["gpu_vram_used_mb"] > 0
+
+    # Alice receives initial log snapshot via WebSocket
+    with client.websocket_connect(f"/api/containers/{cid}/logs/ws?token={alice_token}") as ws:
+        msg = ws.receive_json()
+        assert msg["type"] == "snapshot"
+        assert any("alice-stats-ws" in line for line in msg["lines"])

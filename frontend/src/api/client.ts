@@ -2,11 +2,14 @@ import type {
   AuditLogItem,
   AuditLogPage,
   ContainerItem,
+  ContainerStatsOut,
   GpuMode,
   ImageHostSummary,
   ImageSyncResult,
   ImageTemplate,
   MetricHistoryOut,
+  NotificationConfigOut,
+  NotificationTestOut,
   StorageSummaryOut,
   TokenResponse,
   UserSummary,
@@ -174,10 +177,33 @@ export const api = {
     request<ContainerItem>(`/api/containers/${id}/stop`, { method: "POST" }),
   restartContainer: (id: number) =>
     request<ContainerItem>(`/api/containers/${id}/restart`, { method: "POST" }),
+  getContainerStats: (id: number) => request<ContainerStatsOut>(`/api/containers/${id}/stats`),
   getContainerLogs: (id: number) =>
     request<{ container_name: string; logs: string }>(`/api/containers/${id}/logs`),
   deleteContainer: (id: number) =>
     request<void>(`/api/containers/${id}`, { method: "DELETE" }),
+
+  getNotifications: () => request<NotificationConfigOut>("/api/monitor/notifications"),
+  updateNotifications: (
+    payload: Partial<{
+      webhook_url: string;
+      smtp_host: string;
+      smtp_port: number;
+      smtp_username: string;
+      smtp_password: string;
+      smtp_use_tls: boolean;
+      email_from: string;
+      email_to: string;
+      notify_gpu_idle: boolean;
+      notify_storage_over: boolean;
+    }>
+  ) =>
+    request<NotificationConfigOut>("/api/monitor/notifications", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  testNotifications: () =>
+    request<NotificationTestOut>("/api/monitor/notifications/test", { method: "POST" }),
 
   listAuditLogs: (limit = 100) =>
     request<AuditLogItem[]>(`/api/audit?limit=${limit}`),
@@ -214,6 +240,34 @@ export function createMonitorWebSocket(
   };
   ws.onerror = () => {
     onError?.();
+  };
+  return ws;
+}
+
+export function createContainerLogsWebSocket(
+  containerId: number,
+  token: string,
+  onLines: (mode: "snapshot" | "append", lines: string[]) => void,
+  onStateChange?: (connected: boolean) => void
+): WebSocket {
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const ws = new WebSocket(
+    `${protocol}//${window.location.host}/api/containers/${containerId}/logs/ws?token=${encodeURIComponent(
+      token
+    )}&tail=150`
+  );
+  ws.onopen = () => onStateChange?.(true);
+  ws.onclose = () => onStateChange?.(false);
+  ws.onerror = () => onStateChange?.(false);
+  ws.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data) as { type: "snapshot" | "append"; lines?: string[] };
+      if (Array.isArray(msg.lines)) {
+        onLines(msg.type, msg.lines);
+      }
+    } catch {
+      // ignore malformed log chunk
+    }
   };
   return ws;
 }

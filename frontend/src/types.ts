@@ -243,3 +243,44 @@ export interface AuditLogPage {
   users: string[];
   actions: string[];
 }
+
+export interface ContainerStatsOut {
+  container_id: number;
+  container_name: string;
+  mode: "real" | "simulation";
+  status: string;
+  cpu_percent: number;
+  cpu_limit: number;
+  ram_used_gb: number;
+  ram_limit_gb: number;
+  ram_percent: number;
+  gpu_vram_used_mb: number;
+  net_rx_mb: number;
+  net_tx_mb: number;
+  pids: number;
+  timestamp: string;
+}
+
+export interface NotificationConfigOut {
+  webhook_url: string;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_username: string;
+  smtp_password_set: boolean;
+  smtp_use_tls: boolean;
+  email_from: string;
+  email_to: string;
+  notify_gpu_idle: boolean;
+  notify_storage_over: boolean;
+}
+
+export interface NotificationChannelResult {
+  enabled: boolean;
+  ok: boolean;
+  detail: string;
+}
+
+export interface NotificationTestOut {
+  webhook: NotificationChannelResult;
+  email: NotificationChannelResult;
+}
