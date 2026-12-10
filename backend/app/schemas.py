@@ -177,6 +177,9 @@ class ContainerOut(BaseModel):
     extra_port: int | None
     status: str
     notes: str
+    gpu_idle_minutes: int = 0
+    gpu_idle_warning: bool = False
+    gpu_auto_stop_minutes: int = 60
     last_started_at: datetime | None
     created_at: datetime
     connections: ContainerConnectionInfo
@@ -255,6 +258,8 @@ class WorkstationStatus(BaseModel):
     running_containers_count: int
     total_containers_count: int
     active_containers: list[ActiveContainerBrief]
+    gpu_idle_alerts: list[str] = []
+    storage_over_quota_users: list[str] = []
     timestamp: datetime
 
 

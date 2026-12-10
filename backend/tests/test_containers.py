@@ -410,3 +410,52 @@ def test_docker_reconcile_and_service_readiness_probe(client, monkeypatch):
     finally:
         container_manager._mode = prev_mode
         container_manager._docker_client = prev_client
+
+
+def test_storage_over_quota_blocks_container_start_and_create(client, monkeypatch):
+    from app.services.storage import storage_service
+
+    admin_token = login_token(client, "admin", "admin123")
+    alice_id = _create_student(client, admin_token, "alice", allow_gpu=True)
+    image_id = client.get("/api/images", headers=auth_headers(admin_token)).json()[0]["id"]
+
+    c1 = client.post(
+        "/api/containers",
+        headers=auth_headers(admin_token),
+        json={
+            "name": "alice-disk-box",
+            "user_id": alice_id,
+            "image_id": image_id,
+            "cpu_limit": 2.0,
+            "ram_limit_gb": 8,
+            "shm_size_gb": 4,
+            "storage_quota_gb": 40,
+            "gpu_mode": "none",
+        },
+    ).json()
+    assert client.post(f"/api/containers/{c1['id']}/stop", headers=auth_headers(admin_token)).status_code == 200
+
+    # Simulate Alice exceeding her 100 GB user quota
+    monkeypatch.setattr(storage_service, "get_user_storage_gb", lambda username, use_cache=True: 120.5 if username == "alice" else 0.0)
+
+    blocked_start = client.post(f"/api/containers/{c1['id']}/start", headers=auth_headers(admin_token))
+    assert blocked_start.status_code == 409
+
+    blocked_create = client.post(
+        "/api/containers",
+        headers=auth_headers(admin_token),
+        json={
+            "name": "alice-disk-box-2",
+            "user_id": alice_id,
+            "image_id": image_id,
+            "cpu_limit": 2.0,
+            "ram_limit_gb": 8,
+            "shm_size_gb": 4,
+            "storage_quota_gb": 20,
+            "gpu_mode": "none",
+        },
+    )
+    assert blocked_create.status_code == 409
+
+    status_body = client.get("/api/monitor/status", headers=auth_headers(admin_token)).json()
+    assert any("@alice" in item for item in status_body["storage_over_quota_users"])

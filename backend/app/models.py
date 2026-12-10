@@ -80,6 +80,7 @@ class ContainerInstance(Base):
     notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
 
     last_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    gpu_idle_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     owner: Mapped["User"] = relationship(back_populates="containers")

@@ -63,10 +63,23 @@ pytest tests -v
    ```bash
    docker compose up -d --build
    ```
-   平台將透過 Nginx Gateway 對外提供服務於 Port `8080`（`http://<工作站IP>:8080`）。
+   平台將透過 Nginx Gateway 對外提供 HTTP（`http://<工作站IP>:8080`）與 HTTPS（`https://<工作站IP>:8444`，啟動時自動簽發含工作站 IP SAN 的自簽憑證，亦可替換 `./nginx/certs/server.crt` 與 `server.key`；預設使用 `8444` 以避開常見服務如 Harbor `8443`）。
 
 ### 選配：預建極速基礎映像檔（免除每次開機現場 apt-get / curl）
 若希望同學建立的容器秒級就緒、無需於首次開機時才安裝 `openssh-server`、`jupyterlab` 與 `code-server`，可先於工作站建置預裝映像檔並在「映像檔模板管理」新增納管：
 ```bash
 docker build -t lab-pytorch:2.7-cuda12.8 -f docker/lab-base.Dockerfile docker
 ```
+
+---
+
+## P1 公平性與安全性機制說明
+
+1. **GPU 獨佔閒置警示與自動釋放**：
+   - 當「GPU 獨佔訓練」容器連續無 GPU 運算超過 `GPU_IDLE_WARN_MINUTES`（預設 30 分鐘），儀表板與容器卡片顯示閒置警告；超過 `GPU_IDLE_AUTO_STOP_MINUTES`（預設 60 分鐘）將自動停止容器釋放 GPU 並寫入稽核日誌。
+2. **HTTPS、登入限流與 CORS 白名單**：
+   - `/api/auth/login` 啟用滑動視窗失敗限流（預設 5 分鐘內失敗 8 次回傳 `HTTP 429`）；CORS 改採 `.env` 白名單（`CORS_ALLOWED_ORIGINS`）＋ `HOST_PUBLIC_ADDRESS` 顯式來源，不再開放全域 `*`。
+3. **儲存配額硬限制評估（Loopback vs XFS Quota vs 超標阻擋）**：
+   - **Loopback 虛擬磁碟檔（`.img` + `mount -o loop`）**：雖可實現硬上限，但須特權掛載、`resize2fs` 線上擴容風險高，且與目前 v0.5.0「動態編輯擴容」衝突，維護成本高。
+   - **XFS Project Quota（`xfs_quota`）**：效能最佳的原生效能硬限制，但前提是 `/data`（`/dev/sda1`）須為 `xfs` 且以 `prjquota` 掛載（若現為 `ext4` 則無法直接無痛轉換，不可在已有資料的硬碟上直接重新格式化）。可先於工作站執行 `df -T /data` 確認；若未來重整磁碟為 XFS，即可無縫搭配 `xfs_quota -x -c 'limit -p bhard=...'`。
+   - **現階段零風險落地方案（已實作）**：不更動 `/data` 檔案系統，於建立／啟動／重啟容器時即時核對實際用量，一旦超標直接阻擋啟動（`HTTP 409`）、於儀表板與個人頁常駐紅字警示，並支援透過 `ALERT_WEBHOOK_URL` 自動發送通知。

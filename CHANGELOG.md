@@ -2,6 +2,18 @@
 
 本專案採用 [Semantic Versioning (SemVer)](https://semver.org/) 語意化版本規範。
 
+## [0.7.0] - 2026-12-10
+### Added (P1 公平性與安全性)
+- **GPU 獨佔閒置超時警示與自動停止**：
+  - `containers` 新增 `gpu_idle_since` 欄位（含自動遷移）與 `evaluate_gpu_idle_policy` 策略評估（每 30 秒檢查一次）。
+  - 獨佔 GPU 容器連續無 GPU 運算達 `GPU_IDLE_WARN_MINUTES`（預設 30 分鐘）即於儀表板與容器卡片提示警示；達 `GPU_IDLE_AUTO_STOP_MINUTES`（預設 60 分鐘）自動停止容器釋放 GPU 並寫入 `AUTO_STOP_IDLE_GPU` 稽核紀錄。
+- **HTTPS 內網安全通道、登入限流與 CORS 白名單**：
+  - [nginx/Dockerfile](nginx/Dockerfile) 與 [10-selfsigned-cert.sh](nginx/10-selfsigned-cert.sh) 於 Gateway 啟動時自動產出含工作站 IP SAN 的自簽憑證，於 `:8444` 提供 TLS 1.2/1.3 加密存取（避開既有的 Harbor `:8443`）並加上安全標頭。
+  - 新增 [rate_limit.py](backend/app/services/rate_limit.py) 滑動視窗登入失敗限流器（`HTTP 429` + `Retry-After`），並將 FastAPI CORS 從 `*` 收斂為白名單 `get_cors_origins()`。
+- **儲存空間超標強制阻擋與通知**：
+  - 建立、啟動、重啟容器前強制檢查使用者與容器目錄實際空間用量；一旦超過配額（`ENFORCE_STORAGE_QUOTA_ON_START=true`）即以 `HTTP 409` 阻擋啟動，於儀表板與個人環境顯示警示橫幅，並支援選配 `ALERT_WEBHOOK_URL`（[notifier.py](backend/app/services/notifier.py)）發送 Discord/Slack 通知。
+  - 於 [README.md](README.md) 補充 Loopback Image、XFS Project Quota 與目前無侵入超標阻擋方案之技術評估。
+
 ## [0.6.1] - 2026-12-10
 ### Added
 - **全角色首次登入與密碼重設安全提醒**：

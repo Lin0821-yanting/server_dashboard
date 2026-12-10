@@ -34,6 +34,31 @@ class Settings(BaseSettings):
     gpu_model: str = "NVIDIA RTX 4500 Ada Generation"
     gpu_total_vram_mb: int = 24576
 
+    # Security: CORS & Login rate limiting
+    cors_allowed_origins: str = (
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "http://localhost:8080,http://127.0.0.1:8080,"
+        "https://localhost:8444,https://127.0.0.1:8444"
+    )
+    login_rate_limit_max_attempts: int = 8
+    login_rate_limit_window_seconds: int = 300
+
+    # Fairness & Quota enforcement (0 disables idle warn/stop)
+    gpu_idle_warn_minutes: int = 30
+    gpu_idle_auto_stop_minutes: int = 60
+    enforce_storage_quota_on_start: bool = True
+    alert_webhook_url: str = ""
+
+    def get_cors_origins(self) -> list[str]:
+        origins = [o.strip() for o in self.cors_allowed_origins.split(",") if o.strip()]
+        host = self.host_public_address.strip()
+        if host and host not in ("localhost", "127.0.0.1"):
+            for scheme, port in (("http", 8080), ("https", 8444)):
+                candidate = f"{scheme}://{host}:{port}"
+                if candidate not in origins:
+                    origins.append(candidate)
+        return origins
+
 
 @lru_cache
 def get_settings() -> Settings:

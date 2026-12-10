@@ -101,6 +101,9 @@ export interface ContainerItem {
   extra_port: number | null;
   status: string;
   notes: string;
+  gpu_idle_minutes?: number;
+  gpu_idle_warning?: boolean;
+  gpu_auto_stop_minutes?: number;
   last_started_at: string | null;
   created_at: string;
   connections: ContainerConnectionInfo;
@@ -178,6 +181,8 @@ export interface WorkstationStatus {
   running_containers_count: number;
   total_containers_count: number;
   active_containers: ActiveContainerBrief[];
+  gpu_idle_alerts?: string[];
+  storage_over_quota_users?: string[];
   timestamp: string;
 }
 

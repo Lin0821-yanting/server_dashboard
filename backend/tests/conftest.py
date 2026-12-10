@@ -20,10 +20,16 @@ os.environ["DOCKER_MODE"] = "simulation"
 
 from app.database import Base, SessionLocal, engine  # noqa: E402
 from app.main import app, seed_initial_data  # noqa: E402
+from app.services.notifier import alert_notifier  # noqa: E402
+from app.services.rate_limit import login_rate_limiter  # noqa: E402
+from app.services.storage import storage_service  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
 def reset_database():
+    login_rate_limiter.clear()
+    alert_notifier.clear_cache()
+    storage_service.clear_cache()
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()

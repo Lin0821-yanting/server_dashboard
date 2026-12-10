@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..models import ContainerInstance, ImageTemplate, User
 from ..schemas import ContainerConnectionInfo, ContainerCreate, ContainerOut, ContainerUpdate
+from .notifier import alert_notifier
 from .storage import storage_service
 
 
@@ -159,6 +160,44 @@ class ContainerManager:
                 detail="該使用者目前未被授權使用 GPU 資源",
             )
 
+    def _check_storage_enforcement(
+        self, db: Session, user: User, instance: ContainerInstance | None = None
+    ) -> None:
+        """Block container creation/startup when real disk usage exceeds configured quotas."""
+        if not self.settings.enforce_storage_quota_on_start:
+            return
+        user_used = storage_service.get_user_storage_gb(user.username, use_cache=False)
+        if user_used > user.max_storage_gb:
+            alert_notifier.send_once(
+                f"storage-over-user:{user.id}",
+                "儲存空間超標阻擋",
+                f"使用者 @{user.username} 已使用 {user_used} GB（配額 {user.max_storage_gb} GB），已禁止啟動或建立容器。",
+            )
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"儲存空間已超標（目前個人目錄已用 {user_used} GB / 上限 {user.max_storage_gb} GB），"
+                    "已禁止啟動或建立新容器。請先清理暫存模型與資料，或聯繫管理員調高配額。"
+                ),
+            )
+        if instance is not None:
+            c_used = storage_service.get_container_storage_gb(
+                user.username, instance.name, use_cache=False
+            )
+            if c_used > instance.storage_quota_gb:
+                alert_notifier.send_once(
+                    f"storage-over-container:{instance.id}",
+                    "容器空間超標阻擋",
+                    f"容器 {instance.name}（@{user.username}）目錄已用 {c_used} GB（配額 {instance.storage_quota_gb} GB），已禁止啟動。",
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        f"容器工作區空間已超標（目前 {c_used} GB / 配額 {instance.storage_quota_gb} GB），"
+                        "已禁止啟動容器。請先清理 /workspace 或調整容器配額。"
+                    ),
+                )
+
     def validate_user_quotas(self, db: Session, user: User, payload: ContainerCreate) -> None:
         self._validate_resource_limits(
             db=db,
@@ -183,6 +222,7 @@ class ContainerManager:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"容器名稱 '{payload.name}' 已存在")
 
         self.validate_user_quotas(db, user, payload)
+        self._check_storage_enforcement(db, user)
         self.check_gpu_conflict(db, payload.gpu_mode)
 
         ports_needed = 1  # extra_port (e.g. TensorBoard)
@@ -471,6 +511,7 @@ class ContainerManager:
         if instance.status == "running":
             return instance
 
+        self._check_storage_enforcement(db, instance.owner, instance=instance)
         self.check_gpu_conflict(db, instance.gpu_mode, exclude_container_id=instance.id)
         if self.get_mode() == "real" and self._docker_client:
             try:
@@ -488,6 +529,7 @@ class ContainerManager:
 
         instance.status = "running"
         instance.last_started_at = datetime.now(timezone.utc)
+        instance.gpu_idle_since = None
         db.commit()
         db.refresh(instance)
         return instance
@@ -511,6 +553,7 @@ class ContainerManager:
                 raise HTTPException(status_code=500, detail=f"Docker 停止容器失敗：{exc}") from exc
 
         instance.status = "stopped"
+        instance.gpu_idle_since = None
         db.commit()
         db.refresh(instance)
         return instance
@@ -521,6 +564,7 @@ class ContainerManager:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="找不到宿主機對應的 Docker 容器（可能已被手動刪除），請移除紀錄後重新建立",
             )
+        self._check_storage_enforcement(db, instance.owner, instance=instance)
         self.check_gpu_conflict(db, instance.gpu_mode, exclude_container_id=instance.id)
         if self.get_mode() == "real" and self._docker_client:
             try:
@@ -538,6 +582,7 @@ class ContainerManager:
 
         instance.status = "running"
         instance.last_started_at = datetime.now(timezone.utc)
+        instance.gpu_idle_since = None
         db.commit()
         db.refresh(instance)
         return instance
@@ -904,6 +949,15 @@ class ContainerManager:
             and (not instance.codeserver_port or codeserver_ready)
         )
 
+        gpu_idle_minutes = 0
+        if instance.status == "running" and instance.gpu_mode == "exclusive" and instance.gpu_idle_since:
+            idle_since = instance.gpu_idle_since
+            if idle_since.tzinfo is None:
+                idle_since = idle_since.replace(tzinfo=timezone.utc)
+            gpu_idle_minutes = max(0, int((datetime.now(timezone.utc) - idle_since).total_seconds() // 60))
+        warn_threshold = self.settings.gpu_idle_warn_minutes
+        gpu_idle_warning = warn_threshold > 0 and gpu_idle_minutes >= warn_threshold
+
         mode = "real" if self.get_mode() == "real" else "simulation"
         return ContainerOut(
             id=instance.id,
@@ -931,6 +985,9 @@ class ContainerManager:
             extra_port=instance.extra_port,
             status=instance.status,
             notes=instance.notes,
+            gpu_idle_minutes=gpu_idle_minutes,
+            gpu_idle_warning=gpu_idle_warning,
+            gpu_auto_stop_minutes=self.settings.gpu_idle_auto_stop_minutes,
             last_started_at=instance.last_started_at,
             created_at=instance.created_at,
             connections=ContainerConnectionInfo(

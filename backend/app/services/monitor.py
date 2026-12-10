@@ -5,7 +5,7 @@ import psutil
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..models import ContainerInstance, MetricSample
+from ..models import AuditLog, ContainerInstance, MetricSample, User
 from ..schemas import (
     ActiveContainerBrief,
     CpuStatus,
@@ -18,6 +18,7 @@ from ..schemas import (
     WorkstationStatus,
 )
 from .container_mgr import container_manager
+from .notifier import alert_notifier
 from .storage import storage_service
 
 _START_TIME = time.time()
@@ -246,6 +247,28 @@ class ResourceMonitor:
             for c in running_containers
         ]
 
+        now_utc = datetime.now(timezone.utc)
+        gpu_idle_alerts: list[str] = []
+        warn_mins = self.settings.gpu_idle_warn_minutes
+        auto_stop_mins = self.settings.gpu_idle_auto_stop_minutes
+        for c in exclusive_containers:
+            if c.gpu_idle_since and warn_mins > 0:
+                idle_since = c.gpu_idle_since
+                if idle_since.tzinfo is None:
+                    idle_since = idle_since.replace(tzinfo=timezone.utc)
+                idle_mins = int((now_utc - idle_since).total_seconds() // 60)
+                if idle_mins >= warn_mins:
+                    stop_hint = f"（達 {auto_stop_mins} 分鐘將自動停止）" if auto_stop_mins > 0 else ""
+                    gpu_idle_alerts.append(
+                        f"{c.name} (@{c.owner.username}) 已獨佔閒置 {idle_mins} 分鐘{stop_hint}"
+                    )
+
+        over_quota_users: list[str] = []
+        for u in db.query(User).filter(User.is_active.is_(True)).all():
+            used_gb = storage_service.get_user_storage_gb(u.username)
+            if used_gb > u.max_storage_gb:
+                over_quota_users.append(f"@{u.username} ({used_gb}/{u.max_storage_gb} GB)")
+
         return WorkstationStatus(
             workstation_name=self.settings.workstation_name,
             mode="real" if mode == "real" else "simulation",
@@ -278,8 +301,102 @@ class ResourceMonitor:
             running_containers_count=len(running_containers),
             total_containers_count=total_containers,
             active_containers=active_briefs,
-            timestamp=datetime.now(timezone.utc),
+            gpu_idle_alerts=gpu_idle_alerts,
+            storage_over_quota_users=over_quota_users,
+            timestamp=now_utc,
         )
+
+    def evaluate_gpu_idle_policy(
+        self,
+        db: Session,
+        gpu_util: float | None = None,
+        active_container_ids: set[int] | None = None,
+        now: datetime | None = None,
+    ) -> dict[str, int]:
+        """Track idle duration of exclusive GPU containers, warn on timeout, and auto-stop if exceeded."""
+        warn_mins = self.settings.gpu_idle_warn_minutes
+        auto_stop_mins = self.settings.gpu_idle_auto_stop_minutes
+        if warn_mins <= 0 and auto_stop_mins <= 0:
+            return {"warned": 0, "stopped": 0}
+
+        now_utc = now or datetime.now(timezone.utc)
+        exclusive = (
+            db.query(ContainerInstance)
+            .filter(ContainerInstance.status == "running", ContainerInstance.gpu_mode == "exclusive")
+            .all()
+        )
+        if not exclusive:
+            return {"warned": 0, "stopped": 0}
+
+        if gpu_util is None or active_container_ids is None:
+            if container_manager.get_mode() != "real" or not self._ensure_nvml():
+                return {"warned": 0, "stopped": 0}
+            gpus = self._read_real_gpus(exclusive)
+            primary = gpus[0] if gpus else None
+            gpu_util = primary.utilization_percent if primary else 0.0
+            active_names = {p.container_name for p in (primary.processes if primary else []) if p.container_name}
+            active_container_ids = {c.id for c in exclusive if c.name in active_names}
+
+        warned = 0
+        stopped = 0
+        dirty = False
+
+        for c in exclusive:
+            grace = False
+            if c.last_started_at is not None:
+                started = c.last_started_at
+                if started.tzinfo is None:
+                    started = started.replace(tzinfo=timezone.utc)
+                grace = (now_utc - started).total_seconds() < 120
+
+            is_active = grace or (c.id in active_container_ids) or (gpu_util >= 10.0)
+            if is_active:
+                if c.gpu_idle_since is not None:
+                    c.gpu_idle_since = None
+                    dirty = True
+                continue
+
+            if c.gpu_idle_since is None:
+                c.gpu_idle_since = now_utc
+                dirty = True
+                continue
+
+            idle_since = c.gpu_idle_since
+            if idle_since.tzinfo is None:
+                idle_since = idle_since.replace(tzinfo=timezone.utc)
+            idle_mins = (now_utc - idle_since).total_seconds() / 60.0
+
+            if auto_stop_mins > 0 and idle_mins >= auto_stop_mins:
+                cname = c.name
+                owner_name = c.owner.username
+                container_manager.stop_container(db, c)
+                db.add(
+                    AuditLog(
+                        actor_id=None,
+                        actor_username="system",
+                        action="AUTO_STOP_IDLE_GPU",
+                        target=cname,
+                        detail=f"owner={owner_name}, idle_minutes={int(idle_mins)}",
+                    )
+                )
+                dirty = True
+                stopped += 1
+                alert_notifier.send_once(
+                    f"gpu-idle-stop:{c.id}",
+                    "GPU 獨佔閒置自動停止",
+                    f"容器 {cname} (@{owner_name}) 已連續閒置 {int(idle_mins)} 分鐘，系統已自動停止以釋放 GPU。",
+                )
+            elif warn_mins > 0 and idle_mins >= warn_mins:
+                warned += 1
+                alert_notifier.send_once(
+                    f"gpu-idle-warn:{c.id}",
+                    "GPU 獨佔閒置警示",
+                    f"容器 {c.name} (@{c.owner.username}) 已獨佔 GPU 且無運算達 {int(idle_mins)} 分鐘。",
+                )
+
+        if dirty:
+            db.commit()
+        return {"warned": warned, "stopped": stopped}
 
     def record_sample(self, db: Session) -> MetricSample:
         snap = self.collect(db)
