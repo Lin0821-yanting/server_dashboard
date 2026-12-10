@@ -105,3 +105,51 @@ def test_default_admin_must_change_password_flag(client):
     assert ok_resp.status_code == 200
     me_after = client.get("/api/auth/me", headers=auth_headers(admin_token))
     assert me_after.json()["must_change_password"] is False
+
+
+def test_student_first_login_password_alert_and_admin_reset(client):
+    admin_token = login_token(client, "admin", "admin123")
+    create_resp = client.post(
+        "/api/users",
+        headers=auth_headers(admin_token),
+        json={
+            "username": "newstudent",
+            "display_name": "新生測試",
+            "password": "InitPassword1",
+            "role": "user",
+        },
+    )
+    assert create_resp.status_code == 201
+    uid = create_resp.json()["id"]
+    assert create_resp.json()["must_change_password"] is True
+
+    # Newly created user sees must_change_password=True on login and /me
+    stu_token = login_token(client, "newstudent", "InitPassword1")
+    me_resp = client.get("/api/auth/me", headers=auth_headers(stu_token))
+    assert me_resp.json()["must_change_password"] is True
+
+    # Reusing current password fails
+    same_pw = client.post(
+        "/api/auth/password",
+        headers=auth_headers(stu_token),
+        json={"current_password": "InitPassword1", "new_password": "InitPassword1"},
+    )
+    assert same_pw.status_code == 400
+
+    # Changing password clears must_change_password
+    changed = client.post(
+        "/api/auth/password",
+        headers=auth_headers(stu_token),
+        json={"current_password": "InitPassword1", "new_password": "StudentNew#99"},
+    )
+    assert changed.status_code == 200
+    assert client.get("/api/auth/me", headers=auth_headers(stu_token)).json()["must_change_password"] is False
+
+    # Admin resetting user password re-triggers must_change_password
+    reset_resp = client.patch(
+        f"/api/users/{uid}",
+        headers=auth_headers(admin_token),
+        json={"password": "TempReset#123"},
+    )
+    assert reset_resp.status_code == 200
+    assert reset_resp.json()["must_change_password"] is True

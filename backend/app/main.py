@@ -58,6 +58,7 @@ def seed_initial_data(db: Session) -> None:
             max_ram_gb=64,
             max_storage_gb=1000,
             allow_gpu=True,
+            must_change_password=True,
         )
         db.add(admin)
 
@@ -71,6 +72,11 @@ def seed_initial_data(db: Session) -> None:
 def ensure_schema_migrations() -> None:
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
+    if "users" in tables:
+        user_cols = {c["name"] for c in inspector.get_columns("users")}
+        if "must_change_password" not in user_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE users ADD COLUMN must_change_password BOOLEAN NOT NULL DEFAULT 0"))
     if "containers" in tables:
         cols = {c["name"] for c in inspector.get_columns("containers")}
         if "ssh_password" not in cols:
@@ -135,7 +141,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title=settings.app_name,
-        version="0.6.0",
+        version="0.6.1",
         description="實驗室工作站資源監控與 Docker/GPU 容器管理平台",
         lifespan=lifespan,
     )

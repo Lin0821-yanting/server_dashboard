@@ -331,7 +331,14 @@ export function AdminUsersPage() {
                 return (
                   <tr key={u.id} className="hover:bg-slate-800/30">
                     <td className="px-4 py-3">
-                      <div className="font-medium text-slate-100">{u.display_name}</div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-slate-100">{u.display_name}</span>
+                        {u.must_change_password && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                            待改密
+                          </span>
+                        )}
+                      </div>
                       <div className="text-xs text-slate-400">@{u.username}</div>
                     </td>
                     <td className="px-4 py-3">
@@ -346,7 +353,13 @@ export function AdminUsersPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-slate-300">
-                      {u.max_cpu_cores} Cores · {u.max_ram_gb} GB
+                      <div>
+                        {u.max_cpu_cores} Cores · {u.max_ram_gb} GB
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        容器已配：{u.allocated_cpu_cores ?? 0} Cores · {u.allocated_ram_gb ?? 0} GB ·{" "}
+                        {u.allocated_storage_gb ?? 0}/{u.max_storage_gb} GB
+                      </div>
                     </td>
                     <td className="px-4 py-3 min-w-[190px]">
                       <div className="flex items-center justify-between text-xs mb-1">

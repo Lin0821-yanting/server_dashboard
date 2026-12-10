@@ -150,7 +150,15 @@ export function Layout({ children }: LayoutProps) {
               <div className="flex items-center gap-2.5 text-xs sm:text-sm text-amber-200">
                 <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
                 <span>
-                  安全提醒：您目前仍使用預設管理員密碼（<code className="font-mono text-amber-300">admin123</code>），請立即更換高強度密碼以保障工作站安全。
+                  {user.role === "admin" ? (
+                    <>
+                      安全提醒：您目前仍使用預設或初始管理員密碼（<code className="font-mono text-amber-300">admin123</code>），請立即更換高強度密碼以保障工作站安全。
+                    </>
+                  ) : (
+                    <>
+                      安全提醒：您為首次登入或管理員剛重設您的初始密碼，請立即更換為個人專屬密碼以確保帳號安全。
+                    </>
+                  )}
                 </span>
               </div>
               <button
@@ -176,7 +184,7 @@ export function Layout({ children }: LayoutProps) {
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800">
               <h3 className="text-base font-semibold text-slate-100 flex items-center gap-2">
                 <KeyRound className="w-4 h-4 text-amber-400" />
-                變更管理員登入密碼
+                變更帳號登入密碼
               </h3>
               <button
                 type="button"
