@@ -3,6 +3,7 @@ import { Activity, AlertTriangle, CheckCircle2, Flame, LayoutGrid, LineChart, Mo
 import { api, createMonitorWebSocket, getStoredToken } from "../api/client";
 import { ResourceCharts } from "../components/ResourceCharts";
 import { TelemetryCharts } from "../components/TelemetryCharts";
+import { useAuth } from "../context/AuthContext";
 import type { HistoryRange, MetricPoint, WorkstationStatus } from "../types";
 
 const STATE_BADGE = {
@@ -51,6 +52,7 @@ function snapToMetricPoint(snap: WorkstationStatus): MetricPoint {
 }
 
 export function DashboardPage() {
+  const { user } = useAuth();
   const [status, setStatus] = useState<WorkstationStatus | null>(null);
   const [cpuHistory, setCpuHistory] = useState<number[]>([]);
   const [gpuHistory, setGpuHistory] = useState<number[]>([]);
@@ -153,6 +155,32 @@ export function DashboardPage() {
   const badge = STATE_BADGE[status.overall_state];
   const BadgeIcon = badge.icon;
   const primaryGpu = status.gpus[0];
+  const isUserView = user?.role !== "admin";
+  const selfTag = user ? `@${user.username}` : "";
+
+  const displayStateLabel =
+    isUserView && selfTag && status.state_label.includes(selfTag)
+      ? status.state_label.split(selfTag).join("你")
+      : status.state_label;
+
+  const displayGpuIdleAlerts = (status.gpu_idle_alerts ?? []).map((msg) => {
+    if (isUserView && selfTag && msg.includes(`(${selfTag})`)) {
+      return `你的容器 ${msg.replace(` (${selfTag})`, "")}`;
+    }
+    return msg;
+  });
+
+  const rawOverQuota = status.storage_over_quota_users ?? [];
+  const selfOverQuotaEntry = selfTag
+    ? rawOverQuota.find((entry) => entry.startsWith(`${selfTag} `) || entry === selfTag)
+    : undefined;
+  const displayOverQuotaText = isUserView
+    ? selfOverQuotaEntry
+      ? `你的儲存空間已超出帳號配額（${selfOverQuotaEntry.replace(`${selfTag} `, "")}），系統已限制你啟動或建立新容器，請清理 /workspace 後再試。`
+      : null
+    : rawOverQuota.length > 0
+    ? `${rawOverQuota.join("、")} 已超出帳號配額，系統已限制其啟動／建立新容器。`
+    : null;
 
   return (
     <div className="space-y-6">
@@ -175,28 +203,28 @@ export function DashboardPage() {
 
         <div className={`inline-flex items-center gap-2 px-4 py-2 rounded-full border text-sm font-medium ${badge.cls}`}>
           <BadgeIcon className="w-4 h-4" />
-          {status.state_label}
+          {displayStateLabel}
         </div>
       </div>
 
-      {status.gpu_idle_alerts && status.gpu_idle_alerts.length > 0 && (
+      {displayGpuIdleAlerts.length > 0 && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200 flex items-start gap-2.5">
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
           <div className="space-y-1">
             <div className="font-semibold text-amber-300">GPU 獨佔閒置超時警告</div>
-            {status.gpu_idle_alerts.map((msg) => (
+            {displayGpuIdleAlerts.map((msg) => (
               <div key={msg}>{msg}</div>
             ))}
           </div>
         </div>
       )}
 
-      {status.storage_over_quota_users && status.storage_over_quota_users.length > 0 && (
+      {displayOverQuotaText && (
         <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200 flex items-start gap-2.5">
           <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
           <div>
             <span className="font-semibold text-rose-300">儲存空間超標鎖定警示：</span>
-            {status.storage_over_quota_users.join("、")} 已超出帳號配額，系統已限制其啟動／建立新容器。
+            {displayOverQuotaText}
           </div>
         </div>
       )}
@@ -315,7 +343,11 @@ export function DashboardPage() {
                       {proc.container_name ? (
                         <>
                           {proc.container_name}{" "}
-                          <span className="text-xs text-indigo-300">(@{proc.owner_username})</span>
+                          <span className="text-xs text-indigo-300">
+                            {isUserView && proc.owner_username === user?.username
+                              ? "(你的容器)"
+                              : `(@${proc.owner_username})`}
+                          </span>
                         </>
                       ) : (
                         proc.process_name
@@ -353,7 +385,9 @@ export function DashboardPage() {
                     <div className="font-medium text-slate-200">
                       {c.name}{" "}
                       <span className="text-xs text-slate-400">
-                        — {c.owner_display_name} (@{c.owner_username})
+                        {isUserView && c.owner_username === user?.username
+                          ? "— 你（目前使用中）"
+                          : `— ${c.owner_display_name} (@${c.owner_username})`}
                       </span>
                     </div>
                     <div className="text-xs text-slate-500 mt-0.5">

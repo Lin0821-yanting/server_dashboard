@@ -167,6 +167,7 @@ export function ContainerCard({
             <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
               <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <span>
+                {!showOwner ? "你的容器目前 " : `${container.owner_display_name} (@${container.owner_username}) `}
                 GPU 獨佔已閒置 {container.gpu_idle_minutes ?? 0} 分鐘
                 {(container.gpu_auto_stop_minutes ?? 0) > 0
                   ? `（連續閒置達 ${container.gpu_auto_stop_minutes} 分鐘將自動停止以釋放 GPU）`
@@ -177,7 +178,11 @@ export function ContainerCard({
           {isStorageOver && (
             <div className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
               <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-              <span>工作區用量已超過容器儲存配額，重新啟動或新建容器將受限，請清理後再試。</span>
+              <span>
+                {!showOwner
+                  ? "你的工作區用量已超過容器儲存配額，重新啟動或新建容器將受限，請清理後再試。"
+                  : `@${container.owner_username} 工作區用量已超過容器儲存配額，重新啟動或新建容器將受限。`}
+              </span>
             </div>
           )}
         </div>
