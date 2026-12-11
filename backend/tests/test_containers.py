@@ -505,3 +505,54 @@ def test_container_stats_and_live_logs_ws(client):
         msg = ws.receive_json()
         assert msg["type"] == "snapshot"
         assert any("alice-stats-ws" in line for line in msg["lines"])
+
+
+def test_port_allocation_avoids_immediate_reuse_after_delete(client):
+    from app.services.container_mgr import container_manager
+
+    cmd = container_manager.build_startup_command(
+        ssh_port=10020,
+        jupyter_port=10021,
+        codeserver_port=10022,
+    )
+    assert "/etc/ssh/lab_host_keys/ssh_host_ed25519_key" in cmd
+    assert "HostKey /etc/ssh/ssh_host_ed25519_key" in cmd
+
+    admin_token = login_token(client, "admin", "admin123")
+    alice_id = _create_student(client, admin_token, "alice", allow_gpu=False)
+    image_id = client.get("/api/images", headers=auth_headers(admin_token)).json()[0]["id"]
+
+    first = client.post(
+        "/api/containers",
+        headers=auth_headers(admin_token),
+        json={
+            "name": "alice-port-1",
+            "user_id": alice_id,
+            "image_id": image_id,
+            "cpu_limit": 2.0,
+            "ram_limit_gb": 8,
+            "shm_size_gb": 4,
+            "storage_quota_gb": 20,
+            "gpu_mode": "none",
+        },
+    ).json()
+    first_ssh = first["ssh_port"]
+
+    del_resp = client.delete(f"/api/containers/{first['id']}", headers=auth_headers(admin_token))
+    assert del_resp.status_code == 204
+
+    second = client.post(
+        "/api/containers",
+        headers=auth_headers(admin_token),
+        json={
+            "name": "alice-port-2",
+            "user_id": alice_id,
+            "image_id": image_id,
+            "cpu_limit": 2.0,
+            "ram_limit_gb": 8,
+            "shm_size_gb": 4,
+            "storage_quota_gb": 20,
+            "gpu_mode": "none",
+        },
+    ).json()
+    assert second["ssh_port"] > first_ssh
