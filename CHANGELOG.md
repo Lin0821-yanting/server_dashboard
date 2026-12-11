@@ -2,6 +2,14 @@
 
 本專案採用 [Semantic Versioning (SemVer)](https://semver.org/) 語意化版本規範。
 
+## [0.10.3] - 2026-12-12
+### Fixed & Improved
+- **防止容器刪除重建後發生 SSH `REMOTE HOST IDENTIFICATION HAS CHANGED` 衝突（[container_mgr.py](backend/app/services/container_mgr.py)、[models.py](backend/app/models.py)）**：
+  - 新增 `AppSetting` 資料表與單調遞增 `next_port_cursor` 埠號配置機制：刪除舊容器後，新建容器不會立刻搶回剛釋放的舊 Port（例如 `:10016`），而是持續往後配發新埠號（2,500+ 次後才會繞回），避免與用戶本機 `known_hosts` 紀錄碰撞。
+  - 為每個 SSH Port 建立獨立持久化 Ed25519 主機金鑰掛載目錄（`{host_workspace_root}/.ssh_host_keys/port_<port>` -> `/etc/ssh/lab_host_keys`），強制 `sshd` 固定使用該埠號專屬的 `HostKey /etc/ssh/ssh_host_ed25519_key`，即便日後重啟或同一 Port 複用也不會改變主機指紋。
+- **前端容器卡片新增 Host key 衝突一鍵解決指令（[ContainerCard.tsx](frontend/src/components/ContainerCard.tsx)）**：
+  - 在 SSH 連線資訊區塊下方提供展開式「SSH 出現 Host key changed / verification failed？」提示與一鍵複製 `ssh-keygen -R "[host]:port"` 指令。
+
 ## [0.10.2] - 2026-12-10
 ### Fixed
 - **修正裸機映像檔（如 `ubuntu:22.04` / `24.04`）啟動時無法自動安裝 JupyterLab 的問題（[container_mgr.py](backend/app/services/container_mgr.py)）**：

@@ -63,6 +63,8 @@ export function ContainerCard({
 }: ContainerCardProps) {
   const [copiedSsh, setCopiedSsh] = useState(false);
   const [copiedPw, setCopiedPw] = useState(false);
+  const [copiedReset, setCopiedReset] = useState(false);
+  const [showHostKeyHelp, setShowHostKeyHelp] = useState(false);
   const isRunning = container.status === "running";
   const isRestarting = container.status === "restarting";
   const isMissing = container.status === "missing";
@@ -71,6 +73,9 @@ export function ContainerCard({
   const codeserverReady = container.connections.codeserver_ready ?? isRunning;
   const isStorageOver = container.storage_used_gb > container.storage_quota_gb;
   const gpuBadge = GPU_MODE_LABEL[container.gpu_mode] ?? GPU_MODE_LABEL.none;
+  const sshHost = container.connections.ssh_command?.split("@").pop()?.trim() || "";
+  const resetKnownHostsCmd =
+    sshHost && container.ssh_port ? `ssh-keygen -R "[${sshHost}]:${container.ssh_port}"` : "";
 
   const copySsh = async () => {
     if (!container.connections.ssh_command) return;
@@ -87,6 +92,15 @@ export function ContainerCard({
     if (ok) {
       setCopiedPw(true);
       setTimeout(() => setCopiedPw(false), 1800);
+    }
+  };
+
+  const copyResetCmd = async () => {
+    if (!resetKnownHostsCmd) return;
+    const ok = await copyToClipboard(resetKnownHostsCmd);
+    if (ok) {
+      setCopiedReset(true);
+      setTimeout(() => setCopiedReset(false), 1800);
     }
   };
 
@@ -242,6 +256,50 @@ export function ContainerCard({
                 <span>{copiedSsh ? "已複製" : "複製"}</span>
               </button>
             </div>
+          </div>
+        )}
+
+        {container.connections.ssh_command && resetKnownHostsCmd && (
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              translate="no"
+              onClick={() => setShowHostKeyHelp((v) => !v)}
+              className="text-[11px] text-slate-400 hover:text-sky-300 underline decoration-dotted underline-offset-2 cursor-pointer"
+            >
+              <span>
+                {showHostKeyHelp
+                  ? "收合 Host key 衝突解決指令"
+                  : "SSH 出現 Host key changed / verification failed？"}
+              </span>
+            </button>
+            {showHostKeyHelp && (
+              <div className="rounded-md border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200 space-y-1.5">
+                <div>
+                  若您的電腦曾連過相同埠號的舊容器，請先在本機執行以下指令清除舊金鑰再重連：
+                </div>
+                <div className="flex items-center justify-between gap-2 rounded bg-slate-900/90 px-2.5 py-1.5 border border-slate-800">
+                  <code translate="no" className="font-mono text-sky-300 truncate">
+                    {resetKnownHostsCmd}
+                  </code>
+                  <button
+                    type="button"
+                    translate="no"
+                    onClick={() => void copyResetCmd()}
+                    className="shrink-0 flex items-center gap-1 text-xs text-slate-300 hover:text-slate-100 px-2 py-0.5 rounded bg-slate-800 cursor-pointer"
+                  >
+                    <span className="inline-flex items-center">
+                      {copiedReset ? (
+                        <Check className="w-3 h-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                    </span>
+                    <span>{copiedReset ? "已複製" : "複製"}</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 

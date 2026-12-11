@@ -9,7 +9,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..models import ContainerInstance, ImageTemplate, User
+from ..models import AppSetting, ContainerInstance, ImageTemplate, User
 from ..schemas import (
     ContainerConnectionInfo,
     ContainerCreate,
@@ -73,13 +73,37 @@ class ContainerManager:
                 if p is not None:
                     used_ports.add(p)
 
+        range_start = self.settings.port_range_start
+        range_end = self.settings.port_range_end
+
+        # Advance monotonically past recently freed ports to avoid SSH known_hosts collisions
+        cursor_row = db.get(AppSetting, "next_port_cursor")
+        if cursor_row and cursor_row.value.isdigit():
+            start_cursor = int(cursor_row.value)
+        else:
+            in_range_used = [p for p in used_ports if range_start <= p <= range_end]
+            start_cursor = max(in_range_used) + 1 if in_range_used else range_start
+
+        if start_cursor < range_start or start_cursor > range_end:
+            start_cursor = range_start
+
+        candidates = list(range(start_cursor, range_end + 1)) + list(
+            range(range_start, start_cursor)
+        )
         allocated: list[int] = []
-        for candidate in range(self.settings.port_range_start, self.settings.port_range_end + 1):
+        for candidate in candidates:
             if candidate in used_ports or candidate in allocated:
                 continue
             if self._is_port_free_on_host(candidate):
                 allocated.append(candidate)
                 if len(allocated) == count:
+                    next_cursor = allocated[-1] + 1
+                    if next_cursor > range_end:
+                        next_cursor = range_start
+                    if cursor_row:
+                        cursor_row.value = str(next_cursor)
+                    else:
+                        db.add(AppSetting(key="next_port_cursor", value=str(next_cursor)))
                     return allocated
 
         raise HTTPException(
@@ -339,6 +363,18 @@ class ContainerManager:
                 "fi; "
                 "if command -v sshd >/dev/null 2>&1; then "
                 "mkdir -p /var/run/sshd; "
+                "if [ -d /etc/ssh/lab_host_keys ]; then "
+                "if [ ! -f /etc/ssh/lab_host_keys/ssh_host_ed25519_key ] && command -v ssh-keygen >/dev/null 2>&1; then "
+                "ssh-keygen -q -t ed25519 -N '' -f /etc/ssh/lab_host_keys/ssh_host_ed25519_key || true; "
+                "fi; "
+                "if [ -f /etc/ssh/lab_host_keys/ssh_host_ed25519_key ]; then "
+                "cp /etc/ssh/lab_host_keys/ssh_host_ed25519_key /etc/ssh/ssh_host_ed25519_key && "
+                "cp /etc/ssh/lab_host_keys/ssh_host_ed25519_key.pub /etc/ssh/ssh_host_ed25519_key.pub && "
+                "chmod 600 /etc/ssh/ssh_host_ed25519_key && "
+                "chmod 644 /etc/ssh/ssh_host_ed25519_key.pub && "
+                "sed -i '/^HostKey /d' /etc/ssh/sshd_config && "
+                "echo 'HostKey /etc/ssh/ssh_host_ed25519_key' >> /etc/ssh/sshd_config; "
+                "fi; fi; "
                 "echo \"root:$SSH_PASSWORD\" | chpasswd; "
                 "sed -i 's/#*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config; "
                 "sed -i 's/#*PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config; "
@@ -409,6 +445,12 @@ class ContainerManager:
         volumes: dict[str, dict[str, str]] = {
             user_workspace: {"bind": "/workspace", "mode": "rw"}
         }
+        if ssh_port:
+            host_key_dir = os.path.join(
+                self.settings.host_workspace_root, ".ssh_host_keys", f"port_{ssh_port}"
+            )
+            os.makedirs(host_key_dir, exist_ok=True)
+            volumes[host_key_dir] = {"bind": "/etc/ssh/lab_host_keys", "mode": "rw"}
         if payload.mount_datasets and os.path.exists(self.settings.host_datasets_root):
             volumes[self.settings.host_datasets_root] = {"bind": "/datasets", "mode": "ro"}
 

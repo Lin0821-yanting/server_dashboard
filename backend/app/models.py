@@ -113,3 +113,13 @@ class MetricSample(Base):
     gpu_vram_free_mb: Mapped[int] = mapped_column(Integer, nullable=False)
     gpu_vram_total_mb: Mapped[int] = mapped_column(Integer, nullable=False)
     gpu_temp_c: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
+class AppSetting(Base):
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(String(256), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
