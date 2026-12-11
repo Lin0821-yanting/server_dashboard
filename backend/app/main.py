@@ -90,6 +90,9 @@ def ensure_schema_migrations() -> None:
         if "size_gb" not in img_cols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE image_templates ADD COLUMN size_gb FLOAT"))
+        if "dockerfile_content" not in img_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE image_templates ADD COLUMN dockerfile_content TEXT"))
 
 
 async def _telemetry_sampler_loop() -> None:
@@ -145,7 +148,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title=settings.app_name,
-        version="0.10.3",
+        version="0.11.0",
         description="實驗室工作站資源監控與 Docker/GPU 容器管理平台",
         lifespan=lifespan,
     )

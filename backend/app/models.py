@@ -46,6 +46,7 @@ class ImageTemplate(Base):
     has_codeserver: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_pulled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     size_gb: Mapped[float | None] = mapped_column(Float, nullable=True)
+    dockerfile_content: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     containers: Mapped[list["ContainerInstance"]] = relationship(back_populates="image")

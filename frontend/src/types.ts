@@ -36,6 +36,8 @@ export interface ImageTemplate {
   has_codeserver: boolean;
   is_pulled: boolean;
   size_gb: number | null;
+  dockerfile_content?: string | null;
+  build_source?: "registry" | "dockerfile";
   is_infra: boolean;
   used_by_containers: string[];
   pull_status: "ready" | "idle" | "pulling" | "error";
@@ -43,6 +45,13 @@ export interface ImageTemplate {
   pull_percent: number | null;
   pull_error: string | null;
   created_at: string;
+}
+
+export interface ImageBuildLogsOut {
+  docker_image: string;
+  pull_status: "ready" | "idle" | "pulling" | "error";
+  lines: string[];
+  error: string | null;
 }
 
 export interface ImageHostSummary {

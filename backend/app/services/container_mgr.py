@@ -1,8 +1,11 @@
 from datetime import datetime, timezone
+import io
 import math
 import os
+import re
 import secrets
 import socket
+import tarfile
 import threading
 import time
 from fastapi import HTTPException, status
@@ -30,6 +33,7 @@ class ContainerManager:
         self._pull_errors: dict[str, str] = {}
         self._pull_progress: dict[str, str] = {}
         self._pull_percent: dict[str, float | None] = {}
+        self._build_logs: dict[str, list[str]] = {}
         self._last_reconcile_at: float = 0.0
 
     def get_mode(self) -> str:
@@ -1048,6 +1052,91 @@ class ContainerManager:
                         )
                     elif status_text:
                         self._pull_progress[docker_image] = f"{status_text} ({len(done_layers)} 層完成)"
+            except Exception as exc:
+                self._pull_errors[docker_image] = str(exc)
+            finally:
+                self._pulling_images.discard(docker_image)
+                self._pull_progress.pop(docker_image, None)
+                self._pull_percent.pop(docker_image, None)
+
+        threading.Thread(target=_worker, daemon=True).start()
+        return False
+
+    def get_image_build_logs(self, docker_image: str) -> list[str]:
+        return list(self._build_logs.get(docker_image, []))
+
+    def build_image(self, docker_image: str, dockerfile_content: str) -> bool:
+        clean_df = dockerfile_content.strip()
+        if not clean_df:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT
+                if hasattr(status, "HTTP_422_UNPROCESSABLE_CONTENT")
+                else status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Dockerfile 內容不可為空白",
+            )
+        if self.get_mode() != "real" or not self._docker_client:
+            self._build_logs[docker_image] = [
+                f"[SimBuild] 讀取自訂 Dockerfile（{len(clean_df.splitlines())} 行）",
+                f"[SimBuild] Successfully built & tagged {docker_image}",
+            ]
+            return True
+        if docker_image in self._pulling_images:
+            return False
+
+        self._pull_errors.pop(docker_image, None)
+        self._pull_progress[docker_image] = "正在準備 Dockerfile 建置環境..."
+        self._pull_percent[docker_image] = 0.0
+        self._build_logs[docker_image] = []
+        self._pulling_images.add(docker_image)
+
+        def _worker() -> None:
+            step_re = re.compile(r"Step\s+(\d+)/(\d+)\s*:(.*)", re.IGNORECASE)
+            try:
+                assert self._docker_client is not None
+                payload_bytes = (clean_df + "\n").encode("utf-8")
+                tar_buf = io.BytesIO()
+                with tarfile.open(fileobj=tar_buf, mode="w") as tar:
+                    info = tarfile.TarInfo(name="Dockerfile")
+                    info.size = len(payload_bytes)
+                    tar.addfile(info, io.BytesIO(payload_bytes))
+                tar_buf.seek(0)
+
+                logs = self._build_logs.setdefault(docker_image, [])
+                for event in self._docker_client.api.build(
+                    fileobj=tar_buf,
+                    custom_context=True,
+                    tag=docker_image,
+                    rm=True,
+                    forcerm=True,
+                    decode=True,
+                ):
+                    if "error" in event or "errorDetail" in event:
+                        err_msg = (
+                            (event.get("errorDetail") or {}).get("message")
+                            or event.get("error")
+                            or "Docker build failed"
+                        )
+                        logs.append(f"[ERROR] {err_msg}")
+                        raise RuntimeError(err_msg)
+                    stream_line = event.get("stream")
+                    if isinstance(stream_line, str):
+                        for raw_line in stream_line.splitlines():
+                            clean_line = raw_line.strip()
+                            if not clean_line:
+                                continue
+                            logs.append(clean_line)
+                            if len(logs) > 250:
+                                del logs[: len(logs) - 250]
+                            m = step_re.match(clean_line)
+                            if m:
+                                cur_step, total_steps = int(m.group(1)), int(m.group(2))
+                                pct = round(min(98.0, (cur_step / max(1, total_steps)) * 100), 1)
+                                self._pull_percent[docker_image] = pct
+                                self._pull_progress[docker_image] = (
+                                    f"Step {cur_step}/{total_steps}: {m.group(3).strip()[:60]}"
+                                )
+                            else:
+                                self._pull_progress[docker_image] = clean_line[:90]
             except Exception as exc:
                 self._pull_errors[docker_image] = str(exc)
             finally:

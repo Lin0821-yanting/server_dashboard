@@ -5,10 +5,12 @@ from ..auth import get_current_user, require_admin
 from ..database import get_db
 from ..models import ImageTemplate, User
 from ..schemas import (
+    ImageBuildLogsOut,
     ImageHostSummaryOut,
     ImageSyncOut,
     ImageTemplateCreate,
     ImageTemplateOut,
+    ImageTemplateUpdate,
 )
 from ..services.audit import record_audit
 from ..services.container_mgr import container_manager
@@ -60,6 +62,8 @@ def _to_image_out(
         has_codeserver=img.has_codeserver,
         is_pulled=img.is_pulled,
         size_gb=img.size_gb,
+        dockerfile_content=img.dockerfile_content,
+        build_source="dockerfile" if (img.dockerfile_content and img.dockerfile_content.strip()) else "registry",
         is_infra=_is_infra_image(img.docker_image),
         used_by_containers=sorted(used_names),
         pull_status=state["pull_status"],
@@ -195,6 +199,7 @@ def create_image(
     clean_name = payload.name.strip()
     clean_tag = payload.docker_image.strip()
     clean_desc = payload.description.strip()
+    clean_df = payload.dockerfile_content.strip() if payload.dockerfile_content else ""
     if not clean_name or not clean_tag:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -207,7 +212,7 @@ def create_image(
 
     exists_on_host = (
         container_manager.image_exists(clean_tag)
-        if container_manager.get_mode() == "real"
+        if (not clean_df and container_manager.get_mode() == "real")
         else False
     )
     size_gb = (
@@ -219,6 +224,7 @@ def create_image(
     data["name"] = clean_name
     data["docker_image"] = clean_tag
     data["description"] = clean_desc
+    data["dockerfile_content"] = clean_df or None
     image = ImageTemplate(
         **data,
         is_pulled=exists_on_host,
@@ -227,8 +233,103 @@ def create_image(
     db.add(image)
     db.commit()
     db.refresh(image)
-    record_audit(db, admin, "CREATE_IMAGE", image.name, image.docker_image)
+    record_audit(
+        db,
+        admin,
+        "CREATE_IMAGE",
+        image.name,
+        f"{image.docker_image} ({'dockerfile' if image.dockerfile_content else 'registry'})",
+    )
     return _to_image_out(image)
+
+
+@router.patch("/{image_id}", response_model=ImageTemplateOut)
+def update_image(
+    image_id: int,
+    payload: ImageTemplateUpdate,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    image = db.get(ImageTemplate, image_id)
+    if not image:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="找不到映像檔模板")
+
+    if payload.name is not None:
+        clean_name = payload.name.strip()
+        if len(clean_name) < 2:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="模板名稱至少 2 字元")
+        dup = (
+            db.query(ImageTemplate)
+            .filter(ImageTemplate.name == clean_name, ImageTemplate.id != image_id)
+            .first()
+        )
+        if dup:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"映像檔名稱 '{clean_name}' 已存在")
+        image.name = clean_name
+
+    if payload.docker_image is not None:
+        clean_tag = payload.docker_image.strip()
+        if len(clean_tag) < 2:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Docker Image Tag 不可為空白")
+        if clean_tag != image.docker_image:
+            image.docker_image = clean_tag
+            image.is_pulled = False
+            image.size_gb = None
+
+    if payload.description is not None:
+        image.description = payload.description.strip()
+    if payload.has_ssh is not None:
+        image.has_ssh = payload.has_ssh
+    if payload.has_jupyter is not None:
+        image.has_jupyter = payload.has_jupyter
+    if payload.has_codeserver is not None:
+        image.has_codeserver = payload.has_codeserver
+    if payload.dockerfile_content is not None:
+        clean_df = payload.dockerfile_content.strip()
+        next_df = clean_df or None
+        if next_df != image.dockerfile_content:
+            image.dockerfile_content = next_df
+            if next_df is not None:
+                image.is_pulled = False
+
+    db.commit()
+    db.refresh(image)
+    record_audit(
+        db,
+        admin,
+        "UPDATE_IMAGE",
+        image.name,
+        f"{image.docker_image} ({'dockerfile' if image.dockerfile_content else 'registry'})",
+    )
+    usage_map = container_manager.get_host_image_usage_map()
+    return _to_image_out(image, usage_map)
+
+
+def _trigger_image_prepare(image: ImageTemplate, admin: User, db: Session) -> ImageTemplateOut:
+    if image.dockerfile_content and image.dockerfile_content.strip():
+        completed_sync = container_manager.build_image(
+            image.docker_image, image.dockerfile_content
+        )
+        action = "BUILD_IMAGE"
+    else:
+        completed_sync = container_manager.pull_image(image.docker_image)
+        action = "PULL_IMAGE"
+
+    if completed_sync:
+        image.is_pulled = True
+        if container_manager.get_mode() == "real":
+            image.size_gb = container_manager.get_image_size_gb(image.docker_image)
+    else:
+        image.is_pulled = (
+            False
+            if (image.dockerfile_content and image.dockerfile_content.strip())
+            else container_manager.image_exists(image.docker_image)
+        )
+    db.commit()
+    db.refresh(image)
+    record_audit(db, admin, action, image.name, image.docker_image)
+    usage_map = container_manager.get_host_image_usage_map()
+    return _to_image_out(image, usage_map)
 
 
 @router.post("/{image_id}/pull", response_model=ImageTemplateOut)
@@ -240,14 +341,42 @@ def pull_image(
     image = db.get(ImageTemplate, image_id)
     if not image:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="找不到映像檔模板")
-    completed_sync = container_manager.pull_image(image.docker_image)
-    image.is_pulled = completed_sync or container_manager.image_exists(image.docker_image)
-    if image.is_pulled:
-        image.size_gb = container_manager.get_image_size_gb(image.docker_image)
-    db.commit()
-    db.refresh(image)
-    record_audit(db, admin, "PULL_IMAGE", image.name, image.docker_image)
-    return _to_image_out(image)
+    return _trigger_image_prepare(image, admin, db)
+
+
+@router.post("/{image_id}/build", response_model=ImageTemplateOut)
+def build_image(
+    image_id: int,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    image = db.get(ImageTemplate, image_id)
+    if not image:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="找不到映像檔模板")
+    if not (image.dockerfile_content and image.dockerfile_content.strip()):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="此模板未設定自訂 Dockerfile，請使用 Pull 下載或先編輯新增 Dockerfile",
+        )
+    return _trigger_image_prepare(image, admin, db)
+
+
+@router.get("/{image_id}/build-logs", response_model=ImageBuildLogsOut)
+def get_image_build_logs(
+    image_id: int,
+    _: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    image = db.get(ImageTemplate, image_id)
+    if not image:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="找不到映像檔模板")
+    state = container_manager.get_image_pull_state(image.docker_image, image.is_pulled)
+    return ImageBuildLogsOut(
+        docker_image=image.docker_image,
+        pull_status=state["pull_status"],
+        lines=container_manager.get_image_build_logs(image.docker_image),
+        error=state["pull_error"],
+    )
 
 
 @router.delete("/{image_id}", status_code=status.HTTP_204_NO_CONTENT)

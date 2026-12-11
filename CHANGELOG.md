@@ -2,6 +2,15 @@
 
 本專案採用 [Semantic Versioning (SemVer)](https://semver.org/) 語意化版本規範。
 
+## [0.11.0] - 2026-12-12
+### Added
+- **管理者線上 Dockerfile 編輯器與自訂映像檔建置功能（[ImageTemplateModal.tsx](frontend/src/components/ImageTemplateModal.tsx)、[AdminImagesPage.tsx](frontend/src/pages/AdminImagesPage.tsx)）**：
+  - 「映像檔模板管理」新增／編輯模板支援切換 **「從 Registry 拉取 (Pull)」** 與 **「自訂 Dockerfile 建置 (Build)」** 兩種來源。
+  - 內建一鍵載入範本（PyTorch 2.7 + CUDA 12.8、Python 3.12 輕量開發、Ubuntu 22.04 系統開發）與快捷語法按鈕（`+ apt 系統套件`、`+ pip Python 套件`、`+ ENV 環境變數`），並支援直接在「儲存並建置 Image」或後續按「編輯」修改指令後「重新建置」。
+- **後端 Dockerfile 持久化、串流建置引擎與建置日誌查詢（[container_mgr.py](backend/app/services/container_mgr.py)、[images.py](backend/app/routers/images.py)）**：
+  - `image_templates` 新增 `dockerfile_content` 欄位（含自動資料庫遷移），並新增 `PATCH /api/images/{image_id}`、`POST /api/images/{image_id}/build` 與 `GET /api/images/{image_id}/build-logs` API。
+  - 後端透過 Docker SDK 記憶體 tar context 即時執行 `docker build` 並串流解析 `Step X/Y` 進度百分比與建置日誌，前端可即時開啟「建置日誌」視窗追蹤每一步輸出與錯誤原因。
+
 ## [0.10.3] - 2026-12-12
 ### Fixed & Improved
 - **防止容器刪除重建後發生 SSH `REMOTE HOST IDENTIFICATION HAS CHANGED` 衝突（[container_mgr.py](backend/app/services/container_mgr.py)、[models.py](backend/app/models.py)）**：
