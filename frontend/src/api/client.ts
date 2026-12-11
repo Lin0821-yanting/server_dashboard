@@ -4,6 +4,7 @@ import type {
   ContainerItem,
   ContainerStatsOut,
   GpuMode,
+  ImageBuildLogsOut,
   ImageHostSummary,
   ImageSyncResult,
   ImageTemplate,
@@ -124,13 +125,34 @@ export const api = {
     has_ssh: boolean;
     has_jupyter: boolean;
     has_codeserver: boolean;
+    dockerfile_content?: string | null;
   }) =>
     request<ImageTemplate>("/api/images", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  updateImage: (
+    imageId: number,
+    payload: Partial<{
+      name: string;
+      docker_image: string;
+      description: string;
+      has_ssh: boolean;
+      has_jupyter: boolean;
+      has_codeserver: boolean;
+      dockerfile_content: string | null;
+    }>
+  ) =>
+    request<ImageTemplate>(`/api/images/${imageId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
   pullImage: (imageId: number) =>
     request<ImageTemplate>(`/api/images/${imageId}/pull`, { method: "POST" }),
+  buildImage: (imageId: number) =>
+    request<ImageTemplate>(`/api/images/${imageId}/build`, { method: "POST" }),
+  getImageBuildLogs: (imageId: number) =>
+    request<ImageBuildLogsOut>(`/api/images/${imageId}/build-logs`),
   deleteImage: (imageId: number, removeFromHost = false) =>
     request<void>(`/api/images/${imageId}?remove_from_host=${removeFromHost}`, {
       method: "DELETE",

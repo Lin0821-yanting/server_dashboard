@@ -144,3 +144,64 @@ def test_create_image_trims_whitespace_and_rejects_blank(client):
     assert created["name"] == "Python 3.12 Slim"
     assert created["docker_image"] == "python:3.12-slim"
     assert created["description"] == "Lightweight test"
+    assert created["build_source"] == "registry"
+
+
+def test_custom_dockerfile_create_update_build_and_logs(client):
+    admin_token = login_token(client, "admin", "admin123")
+
+    # Build endpoint rejects standard registry template without dockerfile_content
+    list_resp = client.get("/api/images", headers=auth_headers(admin_token))
+    preset_id = list_resp.json()[0]["id"]
+    bad_build = client.post(f"/api/images/{preset_id}/build", headers=auth_headers(admin_token))
+    assert bad_build.status_code == 400
+
+    # Create a custom Dockerfile template
+    df_v1 = "FROM python:3.12-slim\nRUN pip install --no-cache-dir numpy\n"
+    created_resp = client.post(
+        "/api/images",
+        headers=auth_headers(admin_token),
+        json={
+            "name": "User1 Custom VLM",
+            "docker_image": "lab-custom/user1-vlm:1.0",
+            "description": "Custom packages",
+            "has_ssh": True,
+            "has_jupyter": True,
+            "has_codeserver": True,
+            "dockerfile_content": df_v1,
+        },
+    )
+    assert created_resp.status_code == 201
+    tpl = created_resp.json()
+    assert tpl["build_source"] == "dockerfile"
+    assert tpl["dockerfile_content"] == df_v1.strip()
+    assert tpl["is_pulled"] is False
+
+    # Build image from Dockerfile (simulation completes synchronously)
+    build_resp = client.post(f"/api/images/{tpl['id']}/build", headers=auth_headers(admin_token))
+    assert build_resp.status_code == 200
+    built = build_resp.json()
+    assert built["is_pulled"] is True
+    assert built["pull_status"] == "ready"
+
+    logs_resp = client.get(f"/api/images/{tpl['id']}/build-logs", headers=auth_headers(admin_token))
+    assert logs_resp.status_code == 200
+    logs = logs_resp.json()
+    assert logs["docker_image"] == "lab-custom/user1-vlm:1.0"
+    assert len(logs["lines"]) >= 1
+
+    # Edit Dockerfile via PATCH resets is_pulled and saves new instructions
+    df_v2 = "FROM python:3.12-slim\nRUN pip install --no-cache-dir numpy pandas\n"
+    patch_resp = client.patch(
+        f"/api/images/{tpl['id']}",
+        headers=auth_headers(admin_token),
+        json={
+            "description": "Updated with pandas",
+            "dockerfile_content": df_v2,
+        },
+    )
+    assert patch_resp.status_code == 200
+    updated = patch_resp.json()
+    assert updated["description"] == "Updated with pandas"
+    assert updated["dockerfile_content"] == df_v2.strip()
+    assert updated["is_pulled"] is False

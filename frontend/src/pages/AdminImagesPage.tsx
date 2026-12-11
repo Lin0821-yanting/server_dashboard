@@ -1,21 +1,26 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   Download,
+  FileCode2,
   FolderSync,
+  Hammer,
   HardDrive,
   LayoutGrid,
   List,
   Loader2,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
+  Terminal,
   Trash2,
   X,
 } from "lucide-react";
 import { api } from "../api/client";
+import { ImageTemplateModal } from "../components/ImageTemplateModal";
 import { Pagination } from "../components/Pagination";
-import type { ImageHostSummary, ImageTemplate } from "../types";
+import type { ImageBuildLogsOut, ImageHostSummary, ImageTemplate } from "../types";
 
 type CategoryTab = "dev" | "in_use" | "pending" | "infra" | "all";
 type ViewMode = "grid" | "list";
@@ -27,7 +32,14 @@ export function AdminImagesPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [showAdd, setShowAdd] = useState(false);
+
+  // Create / Edit modal
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingTemplate, setEditingTemplate] = useState<ImageTemplate | null>(null);
+
+  // Build Logs modal
+  const [buildLogTarget, setBuildLogTarget] = useState<ImageTemplate | null>(null);
+  const [buildLogs, setBuildLogs] = useState<ImageBuildLogsOut | null>(null);
 
   // Catalog view, filter, search & pagination
   const [category, setCategory] = useState<CategoryTab>("dev");
@@ -42,16 +54,6 @@ export function AdminImagesPage() {
   const [removeFromHost, setRemoveFromHost] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-
-  // Create form
-  const [name, setName] = useState("");
-  const [dockerImage, setDockerImage] = useState("");
-  const [description, setDescription] = useState("");
-  const [hasSsh, setHasSsh] = useState(true);
-  const [hasJupyter, setHasJupyter] = useState(true);
-  const [hasCodeserver, setHasCodeserver] = useState(true);
-  const [creatingMode, setCreatingMode] = useState<"save" | "pull" | null>(null);
-  const [addError, setAddError] = useState<string | null>(null);
 
   const load = useCallback(async (showSpinner = false) => {
     if (showSpinner) setRefreshing(true);
@@ -86,6 +88,28 @@ export function AdminImagesPage() {
     }, 2000);
     return () => window.clearInterval(timer);
   }, [hasPulling, load]);
+
+  // Poll build logs when build log modal is open
+  useEffect(() => {
+    if (!buildLogTarget) return;
+    let active = true;
+    const fetchLogs = async () => {
+      try {
+        const res = await api.getImageBuildLogs(buildLogTarget.id);
+        if (active) setBuildLogs(res);
+      } catch {
+        // ignore transient poll failures
+      }
+    };
+    void fetchLogs();
+    const timer = window.setInterval(() => {
+      void fetchLogs();
+    }, 2000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [buildLogTarget]);
 
   const counts = useMemo(() => {
     return {
@@ -154,80 +178,46 @@ export function AdminImagesPage() {
     }
   };
 
-  const submitCreate = async (pullImmediately: boolean) => {
-    const cleanName = name.trim();
-    const cleanTag = dockerImage.trim();
-    const cleanDesc = description.trim();
-    if (!cleanName || !cleanTag) {
-      setAddError("請填寫模板顯示名稱與 Docker Image Tag");
-      return;
-    }
-
-    setAddError(null);
+  const handlePrepare = async (img: ImageTemplate) => {
     setError(null);
     setNotice(null);
-    setCreatingMode(pullImmediately ? "pull" : "save");
+    const isDf = img.build_source === "dockerfile" || Boolean(img.dockerfile_content?.trim());
     try {
-      const created = await api.createImage({
-        name: cleanName,
-        docker_image: cleanTag,
-        description: cleanDesc,
-        has_ssh: hasSsh,
-        has_jupyter: hasJupyter,
-        has_codeserver: hasCodeserver,
-      });
-
-      let statusMessage = `已新增模板「${created.name}」。`;
-      if (pullImmediately) {
-        if (created.is_pulled) {
-          statusMessage = `已新增模板「${created.name}」（工作站本機已存在此映像檔，狀態為已就緒）。`;
-        } else {
-          const pulled = await api.pullImage(created.id);
-          if (pulled.pull_status === "pulling") {
-            statusMessage = `已新增模板「${created.name}」並開始於背景拉取「${created.docker_image}」，頁面每 2 秒自動更新進度。`;
-          } else if (pulled.pull_status === "ready") {
-            statusMessage = `已新增模板「${created.name}」，映像檔「${created.docker_image}」已就緒。`;
-          }
-        }
-      } else if (!created.is_pulled) {
-        statusMessage = `已儲存模板「${created.name}」，需要時可隨時點擊卡片上的「立即拉取」。`;
-      }
-
-      setShowAdd(false);
-      setName("");
-      setDockerImage("");
-      setDescription("");
-      setNotice(statusMessage);
-      setSearchQuery("");
-      setCategory(created.is_infra ? "infra" : "dev");
-      setFocusImageId(created.id);
-      await load(false);
-    } catch (err) {
-      setAddError(err instanceof Error ? err.message : "新增映像檔失敗");
-    } finally {
-      setCreatingMode(null);
-    }
-  };
-
-  const handleAddSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    void submitCreate(true);
-  };
-
-  const handlePull = async (id: number) => {
-    setError(null);
-    setNotice(null);
-    try {
-      const updated = await api.pullImage(id);
+      const updated = isDf ? await api.buildImage(img.id) : await api.pullImage(img.id);
       if (updated.pull_status === "pulling") {
-        setNotice(`已開始於背景拉取「${updated.docker_image}」，頁面每 2 秒會自動更新下載進度。`);
+        setNotice(
+          isDf
+            ? `已開始透過自訂 Dockerfile 建置「${updated.docker_image}」，頁面每 2 秒自動更新進度。`
+            : `已開始於背景拉取「${updated.docker_image}」，頁面每 2 秒會自動更新下載進度。`
+        );
       } else if (updated.pull_status === "ready") {
         setNotice(`映像檔「${updated.docker_image}」已就緒。`);
       }
       await load(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "拉取映像檔失敗");
+      setError(err instanceof Error ? err.message : isDf ? "建置映像檔失敗" : "拉取映像檔失敗");
     }
+  };
+
+  const openCreateModal = () => {
+    setEditingTemplate(null);
+    setModalOpen(true);
+  };
+
+  const openEditModal = (img: ImageTemplate) => {
+    setEditingTemplate(img);
+    setModalOpen(true);
+  };
+
+  const handleModalCompleted = async (saved: ImageTemplate, actionMessage: string) => {
+    setModalOpen(false);
+    setEditingTemplate(null);
+    setError(null);
+    setNotice(actionMessage);
+    setSearchQuery("");
+    setCategory(saved.is_infra ? "infra" : "dev");
+    setFocusImageId(saved.id);
+    await load(false);
   };
 
   const openDeleteModal = (img: ImageTemplate) => {
@@ -259,6 +249,7 @@ export function AdminImagesPage() {
   };
 
   const renderStatusBadge = (img: ImageTemplate) => {
+    const isDf = img.build_source === "dockerfile" || Boolean(img.dockerfile_content?.trim());
     const isPulling = img.pull_status === "pulling";
     const isError = img.pull_status === "error";
     const isReady = img.is_pulled && !isPulling;
@@ -273,7 +264,7 @@ export function AdminImagesPage() {
           <span className="inline-flex items-center">
             <Loader2 className="w-3 h-3 animate-spin" />
           </span>
-          <span>拉取中</span>
+          <span>{isDf ? "建置中" : "拉取中"}</span>
         </span>
       );
     }
@@ -295,7 +286,7 @@ export function AdminImagesPage() {
           translate="no"
           className="px-2.5 py-0.5 rounded-full text-xs border bg-rose-500/15 text-rose-300 border-rose-500/30"
         >
-          <span>拉取失敗</span>
+          <span>{isDf ? "建置失敗" : "拉取失敗"}</span>
         </span>
       );
     }
@@ -305,7 +296,7 @@ export function AdminImagesPage() {
         translate="no"
         className="px-2.5 py-0.5 rounded-full text-xs border bg-amber-500/15 text-amber-300 border-amber-500/30"
       >
-        <span>待拉取</span>
+        <span>{isDf ? "待建置" : "待拉取"}</span>
       </span>
     );
   };
@@ -320,7 +311,7 @@ export function AdminImagesPage() {
             映像檔模板管理
           </h2>
           <p className="text-sm text-slate-400 mt-1">
-            管理實驗室開發映像檔，支援同步伺服器現有環境並查看容器使用狀態
+            管理實驗室開發映像檔，支援 Registry 拉取、自訂 Dockerfile 建置與同步伺服器現有環境
           </p>
         </div>
 
@@ -340,16 +331,13 @@ export function AdminImagesPage() {
           <button
             type="button"
             translate="no"
-            onClick={() => {
-              setAddError(null);
-              setShowAdd((v) => !v);
-            }}
+            onClick={openCreateModal}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium text-white cursor-pointer"
           >
             <span className="inline-flex items-center">
               <Plus className="w-4 h-4" />
             </span>
-            <span>新增映像檔模板</span>
+            <span>新增映像檔 / Dockerfile</span>
           </button>
         </div>
       </div>
@@ -407,7 +395,7 @@ export function AdminImagesPage() {
         </div>
       )}
 
-      {/* Active Pulling Progress Banner (always visible regardless of tab/page) */}
+      {/* Active Pulling / Building Progress Banner */}
       {pullingImages.length > 0 && (
         <div
           translate="no"
@@ -417,19 +405,37 @@ export function AdminImagesPage() {
             <span className="inline-flex items-center">
               <Loader2 className="w-4 h-4 animate-spin" />
             </span>
-            <span>背景映像檔下載進行中（{pullingImages.length} 項）</span>
+            <span>背景映像檔拉取 / 建置進行中（{pullingImages.length} 項）</span>
           </div>
           <div className="space-y-2.5">
             {pullingImages.map((pImg) => {
               const pct = Math.max(5, Math.min(100, Number(pImg.pull_percent ?? 8) || 8));
+              const isDf = pImg.build_source === "dockerfile" || Boolean(pImg.dockerfile_content?.trim());
               return (
                 <div
                   key={pImg.id}
                   className="rounded-lg border border-indigo-500/25 bg-slate-950/60 p-3 space-y-1.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-slate-100">{pImg.name}</span>
-                    <span className="font-mono text-indigo-300">{pImg.docker_image}</span>
+                    <span className="font-semibold text-slate-100 flex items-center gap-1.5">
+                      {isDf && <FileCode2 className="w-3.5 h-3.5 text-violet-400" />}
+                      {pImg.name}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-indigo-300">{pImg.docker_image}</span>
+                      {isDf && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBuildLogs(null);
+                            setBuildLogTarget(pImg);
+                          }}
+                          className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 cursor-pointer"
+                        >
+                          查看建置日誌
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
                     <div
@@ -438,7 +444,7 @@ export function AdminImagesPage() {
                     />
                   </div>
                   <div className="text-[11px] font-mono text-indigo-300">
-                    {pImg.pull_progress || "正在背景下載中..."}
+                    {pImg.pull_progress || (isDf ? "正在建置中..." : "正在背景下載中...")}
                   </div>
                 </div>
               );
@@ -459,127 +465,7 @@ export function AdminImagesPage() {
         </div>
       )}
 
-      {/* Add template form */}
-      {showAdd && (
-        <form
-          onSubmit={handleAddSubmit}
-          className="rounded-xl border border-slate-800 bg-slate-900/80 p-5 space-y-4"
-        >
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-slate-100">新增映像檔模板</h3>
-            <button
-              type="button"
-              onClick={() => setShowAdd(false)}
-              className="text-slate-400 hover:text-slate-100 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          {addError && (
-            <div className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-300 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{addError}</span>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">模板顯示名稱</label>
-              <input
-                type="text"
-                required
-                placeholder="例如：PyTorch 2.5 + vLLM"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Docker Image Tag</label>
-              <input
-                type="text"
-                required
-                placeholder="例如：python:3.12-slim 或 ubuntu:22.04"
-                value={dockerImage}
-                onChange={(e) => setDockerImage(e.target.value)}
-                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs text-slate-400 mb-1">環境說明</label>
-            <input
-              type="text"
-              placeholder="選填，例如：輕量級 Python 開發與測試環境"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100"
-            />
-          </div>
-
-          <div className="flex flex-wrap gap-5 text-sm text-slate-300">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" checked={hasSsh} onChange={(e) => setHasSsh(e.target.checked)} />
-              <span>支援 SSH (Port 22)</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={hasJupyter}
-                onChange={(e) => setHasJupyter(e.target.checked)}
-              />
-              <span>支援 JupyterLab (Port 8888)</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={hasCodeserver}
-                onChange={(e) => setHasCodeserver(e.target.checked)}
-              />
-              <span>支援 Web VS Code (Port 8080)</span>
-            </label>
-          </div>
-
-          <div className="flex flex-wrap justify-end gap-2 pt-1">
-            <button
-              type="button"
-              disabled={creatingMode !== null}
-              onClick={() => setShowAdd(false)}
-              className="px-4 py-2 rounded-lg text-sm bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 cursor-pointer"
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              translate="no"
-              disabled={creatingMode !== null}
-              onClick={() => void submitCreate(false)}
-              className="px-4 py-2 rounded-lg text-sm font-medium border border-slate-700 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 cursor-pointer"
-            >
-              <span>{creatingMode === "save" ? "儲存中..." : "僅儲存模板"}</span>
-            </button>
-            <button
-              type="submit"
-              translate="no"
-              disabled={creatingMode !== null}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white cursor-pointer"
-            >
-              <span key={creatingMode === "pull" ? "spin" : "dl"} className="inline-flex items-center">
-                {creatingMode === "pull" ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Download className="w-4 h-4" />
-                )}
-              </span>
-              <span>{creatingMode === "pull" ? "建立並拉取中..." : "儲存並立即拉取"}</span>
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* E-commerce Catalog Toolbar: Category Tabs, Search, PageSize, View Switcher */}
+      {/* E-commerce Catalog Toolbar */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -587,7 +473,7 @@ export function AdminImagesPage() {
               [
                 { id: "dev", label: "開發環境", count: counts.dev },
                 { id: "in_use", label: "使用中", count: counts.in_use },
-                { id: "pending", label: "待拉取", count: counts.pending },
+                { id: "pending", label: "待拉取 / 建置", count: counts.pending },
                 { id: "infra", label: "系統服務", count: counts.infra },
                 { id: "all", label: "全部", count: counts.all },
               ] as { id: CategoryTab; label: string; count: number }[]
@@ -670,6 +556,7 @@ export function AdminImagesPage() {
       ) : viewMode === "grid" ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {pagedImages.map((img) => {
+            const isDf = img.build_source === "dockerfile" || Boolean(img.dockerfile_content?.trim());
             const isPulling = img.pull_status === "pulling";
             const isError = img.pull_status === "error";
             const isReady = img.is_pulled && !isPulling;
@@ -683,7 +570,16 @@ export function AdminImagesPage() {
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <h3 className="font-semibold text-slate-100 break-all">{img.name}</h3>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                      {isDf && (
+                        <span
+                          translate="no"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-violet-500/15 text-violet-300 border border-violet-500/30"
+                        >
+                          <FileCode2 className="w-3 h-3" />
+                          <span>Dockerfile</span>
+                        </span>
+                      )}
                       {img.size_gb != null && (
                         <span
                           translate="no"
@@ -723,7 +619,7 @@ export function AdminImagesPage() {
                         />
                       </div>
                       <div className="text-xs text-indigo-300 font-mono">
-                        {img.pull_progress || "正在背景下載中..."}
+                        {img.pull_progress || (isDf ? "正在建置中..." : "正在背景下載中...")}
                       </div>
                     </div>
                   )}
@@ -736,8 +632,8 @@ export function AdminImagesPage() {
                   )}
                 </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-slate-800/80">
-                  <div translate="no" className="flex gap-1.5 text-[11px] text-slate-400">
+                <div className="space-y-2.5 pt-2 border-t border-slate-800/80">
+                  <div translate="no" className="flex flex-wrap gap-1.5 text-[11px] text-slate-400">
                     {img.has_ssh && <span className="px-2 py-0.5 rounded bg-slate-800">SSH</span>}
                     {img.has_jupyter && (
                       <span className="px-2 py-0.5 rounded bg-slate-800">Jupyter</span>
@@ -747,25 +643,75 @@ export function AdminImagesPage() {
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    {!isReady && (
+                  <div className="flex flex-wrap items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      translate="no"
+                      disabled={isPulling}
+                      onClick={() => openEditModal(img)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs text-slate-300 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                    >
+                      <span className="inline-flex items-center">
+                        <Pencil className="w-3 h-3" />
+                      </span>
+                      <span>編輯</span>
+                    </button>
+
+                    {isDf && (
+                      <button
+                        type="button"
+                        translate="no"
+                        onClick={() => {
+                          setBuildLogs(null);
+                          setBuildLogTarget(img);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs text-slate-300 bg-slate-800 hover:bg-slate-700 cursor-pointer"
+                      >
+                        <span className="inline-flex items-center">
+                          <Terminal className="w-3 h-3" />
+                        </span>
+                        <span>建置日誌</span>
+                      </button>
+                    )}
+
+                    {(!isReady || isDf) && (
                       <button
                         type="button"
                         translate="no"
                         disabled={isPulling}
-                        onClick={() => void handlePull(img.id)}
+                        onClick={() => void handlePrepare(img)}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/40 disabled:opacity-50 cursor-pointer"
                       >
-                        <span key={isPulling ? "spin" : "dl"} className="inline-flex items-center">
+                        <span
+                          key={isPulling ? "spin" : isDf ? "build" : "dl"}
+                          className="inline-flex items-center"
+                        >
                           {isPulling ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : isDf ? (
+                            <Hammer className="w-3.5 h-3.5" />
                           ) : (
                             <Download className="w-3.5 h-3.5" />
                           )}
                         </span>
-                        <span>{isPulling ? "下載中" : isError ? "重試拉取" : "立即拉取"}</span>
+                        <span>
+                          {isPulling
+                            ? isDf
+                              ? "建置中"
+                              : "下載中"
+                            : isDf
+                            ? isReady
+                              ? "重新建置"
+                              : isError
+                              ? "重試建置"
+                              : "立即建置"
+                            : isError
+                            ? "重試拉取"
+                            : "立即拉取"}
+                        </span>
                       </button>
                     )}
+
                     <button
                       type="button"
                       translate="no"
@@ -798,6 +744,7 @@ export function AdminImagesPage() {
             </thead>
             <tbody className="divide-y divide-slate-800/80">
               {pagedImages.map((img) => {
+                const isDf = img.build_source === "dockerfile" || Boolean(img.dockerfile_content?.trim());
                 const isPulling = img.pull_status === "pulling";
                 const isError = img.pull_status === "error";
                 const isReady = img.is_pulled && !isPulling;
@@ -805,7 +752,17 @@ export function AdminImagesPage() {
                 return (
                   <tr key={img.id} className="hover:bg-slate-800/30">
                     <td className="px-4 py-3">
-                      <div className="font-medium text-slate-100">{img.name}</div>
+                      <div className="flex items-center gap-2 font-medium text-slate-100">
+                        <span>{img.name}</span>
+                        {isDf && (
+                          <span
+                            translate="no"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-violet-500/15 text-violet-300 border border-violet-500/30"
+                          >
+                            Dockerfile
+                          </span>
+                        )}
+                      </div>
                       <div translate="no" className="text-xs font-mono text-indigo-300 break-all">
                         {img.docker_image}
                       </div>
@@ -828,23 +785,52 @@ export function AdminImagesPage() {
                         <span className="text-slate-500">未使用</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
-                      {!isReady && (
+                    <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+                      <button
+                        type="button"
+                        translate="no"
+                        disabled={isPulling}
+                        onClick={() => openEditModal(img)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs bg-slate-800 text-slate-300 hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                      >
+                        <span className="inline-flex items-center">
+                          <Pencil className="w-3 h-3" />
+                        </span>
+                        <span>編輯</span>
+                      </button>
+                      {(!isReady || isDf) && (
                         <button
                           type="button"
                           translate="no"
                           disabled={isPulling}
-                          onClick={() => void handlePull(img.id)}
+                          onClick={() => void handlePrepare(img)}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/40 disabled:opacity-50 cursor-pointer"
                         >
-                          <span key={isPulling ? "spin" : "dl"} className="inline-flex items-center">
+                          <span
+                            key={isPulling ? "spin" : isDf ? "build" : "dl"}
+                            className="inline-flex items-center"
+                          >
                             {isPulling ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : isDf ? (
+                              <Hammer className="w-3.5 h-3.5" />
                             ) : (
                               <Download className="w-3.5 h-3.5" />
                             )}
                           </span>
-                          <span>{isPulling ? "下載中" : isError ? "重試" : "拉取"}</span>
+                          <span>
+                            {isPulling
+                              ? isDf
+                                ? "建置中"
+                                : "下載中"
+                              : isDf
+                              ? isReady
+                                ? "重建"
+                                : "建置"
+                              : isError
+                              ? "重試"
+                              : "拉取"}
+                          </span>
                         </button>
                       )}
                       <button
@@ -877,7 +863,54 @@ export function AdminImagesPage() {
         onPageChange={setCurrentPage}
       />
 
-      {/* Delete confirmation modal (with inline error feedback!) */}
+      {/* Create / Edit Dockerfile Template Modal */}
+      <ImageTemplateModal
+        open={modalOpen}
+        editingTemplate={editingTemplate}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingTemplate(null);
+        }}
+        onCompleted={handleModalCompleted}
+      />
+
+      {/* Build Logs Modal */}
+      {buildLogTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="w-full max-w-3xl max-h-[85vh] rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800">
+              <div>
+                <h3 className="text-base font-semibold text-slate-100 flex items-center gap-2">
+                  <Terminal className="w-4 h-4 text-indigo-400" />
+                  Dockerfile 建置日誌：{buildLogTarget.name}
+                </h3>
+                <div className="text-xs font-mono text-indigo-300 mt-0.5">
+                  {buildLogTarget.docker_image}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBuildLogTarget(null)}
+                className="text-slate-400 hover:text-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {buildLogs?.error && (
+              <div className="mx-5 mt-4 rounded-lg border border-rose-500/40 bg-rose-500/15 p-3 text-xs text-rose-200">
+                錯誤：{buildLogs.error}
+              </div>
+            )}
+            <pre className="m-5 p-4 rounded-xl border text-xs font-mono terminal-surface overflow-auto flex-1 whitespace-pre-wrap leading-relaxed min-h-[240px]">
+              {buildLogs && buildLogs.lines.length > 0
+                ? buildLogs.lines.join("\n")
+                : "（尚無本次執行期的建置日誌輸出）"}
+            </pre>
+          </div>
+        </div>
+      )}
+
+      {/* Delete confirmation modal */}
       {deleteTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 space-y-4 shadow-2xl">

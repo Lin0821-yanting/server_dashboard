@@ -76,6 +76,17 @@ class ImageTemplateCreate(BaseModel):
     has_ssh: bool = True
     has_jupyter: bool = True
     has_codeserver: bool = True
+    dockerfile_content: str | None = None
+
+
+class ImageTemplateUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=128)
+    docker_image: str | None = Field(default=None, min_length=2, max_length=256)
+    description: str | None = None
+    has_ssh: bool | None = None
+    has_jupyter: bool | None = None
+    has_codeserver: bool | None = None
+    dockerfile_content: str | None = None
 
 
 class ImageTemplateOut(BaseModel):
@@ -88,6 +99,8 @@ class ImageTemplateOut(BaseModel):
     has_codeserver: bool
     is_pulled: bool
     size_gb: float | None = None
+    dockerfile_content: str | None = None
+    build_source: Literal["registry", "dockerfile"] = "registry"
     is_infra: bool = False
     used_by_containers: list[str] = []
     pull_status: Literal["ready", "idle", "pulling", "error"] = "idle"
@@ -97,6 +110,13 @@ class ImageTemplateOut(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class ImageBuildLogsOut(BaseModel):
+    docker_image: str
+    pull_status: Literal["ready", "idle", "pulling", "error"]
+    lines: list[str]
+    error: str | None = None
 
 
 class ImageHostSummaryOut(BaseModel):
