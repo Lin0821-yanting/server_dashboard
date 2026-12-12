@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertCircle,
   Download,
   FileCode2,
   Hammer,
+  Layers,
   Loader2,
   PackagePlus,
   Sparkles,
@@ -11,24 +12,36 @@ import {
 } from "lucide-react";
 import { api } from "../api/client";
 import type { ImageTemplate } from "../types";
+import { DockerfileEditor } from "./DockerfileEditor";
 
 export interface DockerfilePreset {
   id: string;
   label: string;
-  defaultTag: string;
+  defaultBaseImage: string;
+  defaultOutputTag: string;
   content: string;
 }
 
+const BASE_IMAGE_EXAMPLES = [
+  "ubuntu:22.04",
+  "python:3.12-slim",
+  "debian:bookworm-slim",
+  "nvidia/cuda:12.8.0-devel-ubuntu22.04",
+];
+
 export const DOCKERFILE_PRESETS: DockerfilePreset[] = [
   {
-    id: "pytorch-lab",
-    label: "PyTorch 2.7 + CUDA 12.8（標準全配）",
-    defaultTag: "lab-custom/pytorch-2.7:cuda12.8",
-    content: `FROM pytorch/pytorch:2.7.1-cuda12.8-cudnn9-devel
+    id: "general-linux",
+    label: "通用基礎範本（含 SSH + Web VS Code）",
+    defaultBaseImage: "<請填入基礎Image名稱:標籤>",
+    defaultOutputTag: "lab-custom/my-env:1.0",
+    content: `# ▼ 在 FROM 後方填寫你要拉取當基底的 Image 名稱與標籤
+# 例如：ubuntu:22.04、python:3.12-slim、nvidia/cuda:12.8.0-devel-ubuntu22.04
+FROM <請填入基礎Image名稱:標籤>
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# 預先安裝 SSH、JupyterLab、code-server 與常用開發工具
+# === 1. 平台基礎連線工具（SSH / Web VS Code）===
 RUN apt-get update -qq && \\
     apt-get install -y -qq --no-install-recommends \\
       openssh-server curl ca-certificates git vim htop tmux && \\
@@ -36,62 +49,59 @@ RUN apt-get update -qq && \\
     mkdir -p /var/run/sshd /workspace && \\
     sed -i 's/#*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \\
     sed -i 's/#*PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config && \\
+    curl -fsSL https://code-server.dev/install.sh | sh
+
+# === 2. 在下方新增使用者所需的 ENV、系統套件或 Python 套件 ===
+# ENV HF_HOME=/workspace/.cache/huggingface
+# RUN apt-get update -qq && apt-get install -y -qq ffmpeg libgl1 && rm -rf /var/lib/apt/lists/*
+# RUN pip install --no-cache-dir numpy pandas
+
+WORKDIR /workspace
+EXPOSE 22 8888 8080 6006`,
+  },
+  {
+    id: "python-jupyter",
+    label: "Python 環境範本（含 SSH + Jupyter + VS Code）",
+    defaultBaseImage: "python:3.12-slim",
+    defaultOutputTag: "lab-custom/python-dev:1.0",
+    content: `# ▼ FROM 後方填入要拉取的 Python / Conda / CUDA 基礎 Image
+FROM python:3.12-slim
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# === 1. 預裝 SSH、JupyterLab 與 Web VS Code ===
+RUN apt-get update -qq && \\
+    apt-get install -y -qq --no-install-recommends \\
+      openssh-server curl ca-certificates git vim htop && \\
+    rm -rf /var/lib/apt/lists/* && \\
+    mkdir -p /var/run/sshd /workspace && \\
+    sed -i 's/#*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \\
+    sed -i 's/#*PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config && \\
     pip install --no-cache-dir -q jupyterlab && \\
     curl -fsSL https://code-server.dev/install.sh | sh
 
-# --- 在下方新增使用者所需的專屬套件 ---
+# === 2. 在下方加入此環境專屬的 Python 套件與變數 ===
+# ENV PYTHONUNBUFFERED=1
 # RUN pip install --no-cache-dir transformers accelerate datasets
 
 WORKDIR /workspace
 EXPOSE 22 8888 8080 6006`,
   },
   {
-    id: "python-slim",
-    label: "Python 3.12 輕量開發範本",
-    defaultTag: "lab-custom/python312:dev",
-    content: `FROM python:3.12-slim
+    id: "minimal-blank",
+    label: "極簡空白範本（完全自行編寫）",
+    defaultBaseImage: "<請填入基礎Image名稱:標籤>",
+    defaultOutputTag: "lab-custom/minimal:1.0",
+    content: `# ▼ FROM 後方直接填寫要拉取的基底 Image 名稱（如 ubuntu:22.04）
+FROM <請填入基礎Image名稱:標籤>
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-RUN apt-get update -qq && \\
-    apt-get install -y -qq --no-install-recommends \\
-      openssh-server curl ca-certificates git vim && \\
-    rm -rf /var/lib/apt/lists/* && \\
-    mkdir -p /var/run/sshd /workspace && \\
-    sed -i 's/#*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \\
-    sed -i 's/#*PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config && \\
-    pip install --no-cache-dir -q jupyterlab && \\
-    curl -fsSL https://code-server.dev/install.sh | sh
-
-# --- 在下方新增使用者所需 Python 套件 ---
-# RUN pip install --no-cache-dir numpy pandas scikit-learn
+# 在下方撰寫所需的 RUN / ENV / COPY 指令
+RUN apt-get update -qq && apt-get install -y -qq openssh-server curl && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /workspace
-EXPOSE 22 8888 8080 6006`,
-  },
-  {
-    id: "ubuntu-2204",
-    label: "Ubuntu 22.04 系統開發範本",
-    defaultTag: "lab-custom/ubuntu2204:dev",
-    content: `FROM ubuntu:22.04
-
-ENV DEBIAN_FRONTEND=noninteractive
-
-RUN apt-get update -qq && \\
-    apt-get install -y -qq --no-install-recommends \\
-      openssh-server curl ca-certificates git vim python3 python3-pip && \\
-    rm -rf /var/lib/apt/lists/* && \\
-    mkdir -p /var/run/sshd /workspace && \\
-    sed -i 's/#*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \\
-    sed -i 's/#*PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config && \\
-    pip3 install --no-cache-dir -q jupyterlab && \\
-    curl -fsSL https://code-server.dev/install.sh | sh
-
-# --- 在下方加入額外 apt 或 pip 套件 ---
-# RUN pip3 install --no-cache-dir requests tqdm
-
-WORKDIR /workspace
-EXPOSE 22 8888 8080 6006`,
+EXPOSE 22 8888 8080`,
   },
 ];
 
@@ -102,13 +112,26 @@ const DOCKERFILE_SNIPPETS = [
   },
   {
     label: "+ pip Python 套件",
-    code: "\nRUN pip install --no-cache-dir transformers accelerate datasets",
+    code: "\nRUN pip install --no-cache-dir numpy pandas scikit-learn",
   },
   {
     label: "+ ENV 環境變數",
-    code: "\nENV HF_HOME=/workspace/.cache/huggingface",
+    code: "\nENV MY_ENV=value",
   },
 ];
+
+function extractFromImage(dockerfile: string): string {
+  const match = /^\s*FROM\s+([^\s#]+)/im.exec(dockerfile);
+  return match ? match[1] : "";
+}
+
+function replaceFromImage(dockerfile: string, nextBaseImage: string): string {
+  const clean = nextBaseImage.trim() || "<請填入基礎Image名稱:標籤>";
+  if (/^\s*FROM\s+[^\s#]+/im.test(dockerfile)) {
+    return dockerfile.replace(/^(\s*FROM\s+)([^\s#]+)/im, `$1${clean}`);
+  }
+  return `FROM ${clean}\n\n${dockerfile}`;
+}
 
 interface ImageTemplateModalProps {
   open: boolean;
@@ -167,29 +190,23 @@ export function ImageTemplateModal({
 
   if (!open) return null;
 
+  const currentFromValue = extractFromImage(dockerfileContent);
+  const baseImageInputValue =
+    currentFromValue.startsWith("<") && currentFromValue.endsWith(">") ? "" : currentFromValue;
+
+  const applyBaseImage = (baseImg: string) => {
+    setDockerfileContent((prev) => replaceFromImage(prev, baseImg));
+  };
+
   const applyPreset = (preset: DockerfilePreset) => {
     setDockerfileContent(preset.content);
     if (!dockerImage.trim()) {
-      setDockerImage(preset.defaultTag);
+      setDockerImage(preset.defaultOutputTag);
     }
   };
 
   const appendSnippet = (snippet: string) => {
     setDockerfileContent((prev) => `${prev.trimEnd()}${snippet}\n`);
-  };
-
-  const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Tab") {
-      e.preventDefault();
-      const target = e.currentTarget;
-      const start = target.selectionStart;
-      const end = target.selectionEnd;
-      const next = `${dockerfileContent.slice(0, start)}  ${dockerfileContent.slice(end)}`;
-      setDockerfileContent(next);
-      window.requestAnimationFrame(() => {
-        target.selectionStart = target.selectionEnd = start + 2;
-      });
-    }
   };
 
   const submitForm = async (prepareImmediately: boolean) => {
@@ -202,9 +219,16 @@ export function ImageTemplateModal({
       setError("請填寫模板顯示名稱與 Docker Image Tag");
       return;
     }
-    if (sourceMode === "dockerfile" && !cleanDf) {
-      setError("請撰寫 Dockerfile 內容，或點擊上方「載入預設範本」");
-      return;
+    if (sourceMode === "dockerfile") {
+      if (!cleanDf) {
+        setError("請撰寫 Dockerfile 內容，或點擊左側載入預設範本");
+        return;
+      }
+      const fromImage = extractFromImage(cleanDf);
+      if (!fromImage || fromImage.includes("<") || fromImage.includes(">")) {
+        setError("請先在「基礎映像檔 (FROM)」或 Dockerfile 第一行填入實際要拉取的 Image 名稱（例如 ubuntu:22.04）");
+        return;
+      }
     }
 
     setError(null);
@@ -267,9 +291,16 @@ export function ImageTemplateModal({
     }
   };
 
+  const isDfMode = sourceMode === "dockerfile";
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4">
-      <div className="w-full max-w-3xl max-h-[92vh] rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-3 sm:p-5">
+      <div
+        className={`w-full rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl flex flex-col overflow-hidden transition-all ${
+          isDfMode ? "max-w-6xl max-h-[92vh] lg:h-[88vh]" : "max-w-2xl max-h-[92vh]"
+        }`}
+      >
+        {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 shrink-0">
           <div>
             <h3 className="text-base font-semibold text-slate-100 flex items-center gap-2">
@@ -277,7 +308,7 @@ export function ImageTemplateModal({
               {isEditing ? `編輯映像檔模板：${editingTemplate?.name}` : "新增映像檔模板"}
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              可選擇直接從 Docker Registry 拉取，或線上編輯 Dockerfile 為特定使用者預裝套件
+              可選擇直接從 Docker Registry 拉取，或透過 Dockerfile 預先安裝套件後建置映像檔
             </p>
           </div>
           <button
@@ -289,193 +320,230 @@ export function ImageTemplateModal({
           </button>
         </div>
 
+        {/* Form Body */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
             void submitForm(true);
           }}
-          className="p-6 space-y-4 overflow-y-auto"
+          className="flex-1 min-h-0 flex flex-col overflow-hidden"
         >
-          {error && (
-            <div className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-300 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {/* Source Mode Switcher */}
-          <div className="space-y-1.5">
-            <label className="block text-xs font-medium text-slate-400">映像檔建立來源</label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                translate="no"
-                onClick={() => setSourceMode("registry")}
-                className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left transition-all cursor-pointer ${
-                  sourceMode === "registry"
-                    ? "border-indigo-500 bg-indigo-600/15 text-indigo-300"
-                    : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700"
-                }`}
-              >
-                <Download className="w-4 h-4 shrink-0" />
-                <div>
-                  <div className="text-xs font-semibold">從 Registry 拉取 (Pull)</div>
-                  <div className="text-[11px] text-slate-400">使用 Docker Hub / NGC 官方映像檔</div>
+          <div
+            className={`flex-1 min-h-0 p-5 sm:p-6 ${
+              isDfMode
+                ? "grid grid-cols-1 lg:grid-cols-12 gap-6 overflow-y-auto lg:overflow-hidden"
+                : "space-y-4 overflow-y-auto"
+            }`}
+          >
+            {/* Left / Main Controls Column */}
+            <div
+              className={
+                isDfMode
+                  ? "lg:col-span-5 space-y-4 lg:overflow-y-auto lg:pr-1"
+                  : "space-y-4"
+              }
+            >
+              {error && (
+                <div className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-300 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{error}</span>
                 </div>
-              </button>
+              )}
 
-              <button
-                type="button"
-                translate="no"
-                onClick={() => setSourceMode("dockerfile")}
-                className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left transition-all cursor-pointer ${
-                  sourceMode === "dockerfile"
-                    ? "border-indigo-500 bg-indigo-600/15 text-indigo-300"
-                    : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700"
-                }`}
-              >
-                <Hammer className="w-4 h-4 shrink-0" />
-                <div>
-                  <div className="text-xs font-semibold">自訂 Dockerfile 建置 (Build)</div>
-                  <div className="text-[11px] text-slate-400">預先寫入系統套件、pip 套件與環境變數</div>
+              {/* Source Mode Switcher */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-400">映像檔建立來源</label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    translate="no"
+                    onClick={() => setSourceMode("registry")}
+                    className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all cursor-pointer ${
+                      sourceMode === "registry"
+                        ? "border-indigo-500 bg-indigo-600/15 text-indigo-300"
+                        : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700"
+                    }`}
+                  >
+                    <Download className="w-4 h-4 shrink-0" />
+                    <div>
+                      <div className="text-xs font-semibold">從 Registry 拉取</div>
+                      <div className="text-[11px] text-slate-400">直接使用現有 Image</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    translate="no"
+                    onClick={() => setSourceMode("dockerfile")}
+                    className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all cursor-pointer ${
+                      sourceMode === "dockerfile"
+                        ? "border-indigo-500 bg-indigo-600/15 text-indigo-300"
+                        : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700"
+                    }`}
+                  >
+                    <Hammer className="w-4 h-4 shrink-0" />
+                    <div>
+                      <div className="text-xs font-semibold">自訂 Dockerfile 建置</div>
+                      <div className="text-[11px] text-slate-400">寫入專屬套件與環境</div>
+                    </div>
+                  </button>
                 </div>
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">模板顯示名稱</label>
-              <input
-                type="text"
-                required
-                placeholder={
-                  sourceMode === "dockerfile"
-                    ? "例如：User1 專用 PyTorch + VLM 環境"
-                    : "例如：PyTorch 2.7 + CUDA 12.8"
-                }
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">
-                {sourceMode === "dockerfile" ? "建置輸出 Image Tag" : "Docker Image Tag"}
-              </label>
-              <input
-                type="text"
-                required
-                placeholder={
-                  sourceMode === "dockerfile"
-                    ? "例如：lab-custom/user1-vlm:1.0"
-                    : "例如：python:3.12-slim 或 ubuntu:22.04"
-                }
-                value={dockerImage}
-                onChange={(e) => setDockerImage(e.target.value)}
-                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100 font-mono"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs text-slate-400 mb-1">環境說明</label>
-            <input
-              type="text"
-              placeholder="選填，說明此環境預裝的工具、PyTorch 版本或適用專題"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100"
-            />
-          </div>
-
-          <div className="flex flex-wrap gap-5 text-sm text-slate-300">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" checked={hasSsh} onChange={(e) => setHasSsh(e.target.checked)} />
-              <span>支援 SSH (Port 22)</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={hasJupyter}
-                onChange={(e) => setHasJupyter(e.target.checked)}
-              />
-              <span>支援 JupyterLab (Port 8888)</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={hasCodeserver}
-                onChange={(e) => setHasCodeserver(e.target.checked)}
-              />
-              <span>支援 Web VS Code (Port 8080)</span>
-            </label>
-          </div>
-
-          {sourceMode === "dockerfile" && (
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-indigo-300 inline-flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  Dockerfile 編輯器（可先載入範本再增補套件）
-                </span>
-                <span className="text-[11px] font-mono text-slate-400">
-                  {dockerfileContent.split("\n").length} 行 · Tab 可縮排
-                </span>
               </div>
 
-              {/* Preset loaders */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-slate-400 mr-1">載入預設範本：</span>
-                {DOCKERFILE_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => applyPreset(preset)}
-                    className="px-2.5 py-1 rounded-md border border-slate-700 bg-slate-900 hover:border-indigo-500/60 text-[11px] text-slate-200 cursor-pointer"
-                  >
-                    {preset.label}
-                  </button>
-                ))}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">模板顯示名稱</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder={
+                      isDfMode ? "例如：User1 專用環境" : "例如：Python 3.12 開發環境"
+                    }
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">
+                    {isDfMode ? "建置後產出的 Image Tag" : "Docker Image Tag"}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder={isDfMode ? "例如：lab-custom/user1:1.0" : "例如：ubuntu:22.04"}
+                    value={dockerImage}
+                    onChange={(e) => setDockerImage(e.target.value)}
+                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100 font-mono"
+                  />
+                </div>
               </div>
 
-              {/* Snippet inserters */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-slate-400 inline-flex items-center gap-1 mr-1">
-                  <PackagePlus className="w-3 h-3" />
-                  快速插入語法：
-                </span>
-                {DOCKERFILE_SNIPPETS.map((s) => (
-                  <button
-                    key={s.label}
-                    type="button"
-                    onClick={() => appendSnippet(s.code)}
-                    className="px-2 py-0.5 rounded border border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 text-[11px] text-indigo-300 cursor-pointer"
-                  >
-                    {s.label}
-                  </button>
-                ))}
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">環境說明</label>
+                <input
+                  type="text"
+                  placeholder="選填，說明預裝的工具或適用專題"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100"
+                />
               </div>
 
-              <textarea
-                value={dockerfileContent}
-                onChange={(e) => setDockerfileContent(e.target.value)}
-                onKeyDown={handleTextareaKeyDown}
-                spellCheck={false}
-                rows={13}
-                className="w-full rounded-lg border p-3.5 text-xs font-mono leading-relaxed terminal-surface focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-              />
+              <div className="flex flex-wrap gap-4 text-xs sm:text-sm text-slate-300">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={hasSsh}
+                    onChange={(e) => setHasSsh(e.target.checked)}
+                  />
+                  <span>支援 SSH</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={hasJupyter}
+                    onChange={(e) => setHasJupyter(e.target.checked)}
+                  />
+                  <span>支援 JupyterLab</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={hasCodeserver}
+                    onChange={(e) => setHasCodeserver(e.target.checked)}
+                  />
+                  <span>支援 Web VS Code</span>
+                </label>
+              </div>
 
-              <p className="text-[11px] text-slate-400">
-                提示：範本內已預先封裝 <code className="text-indigo-300">openssh-server</code>、
-                <code className="text-indigo-300">jupyterlab</code> 與{" "}
-                <code className="text-indigo-300">code-server</code>
-                ，後續分配容器給同學時即可秒級啟動無需現場等待安裝。
-              </p>
+              {isDfMode && (
+                <>
+                  {/* Explicit Base Image (FROM) Helper */}
+                  <div className="rounded-xl border border-pink-500/25 bg-pink-500/5 p-3.5 space-y-2">
+                    <label className="flex items-center gap-1.5 text-xs font-semibold text-[#f472b6]">
+                      <Layers className="w-3.5 h-3.5" />
+                      基礎映像檔（即 Dockerfile 第一行 FROM 要拉取的 Image）
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="請輸入基礎 Image 名稱，例如：ubuntu:22.04"
+                      value={baseImageInputValue}
+                      onChange={(e) => applyBaseImage(e.target.value)}
+                      className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs font-mono text-slate-100 focus:outline-none focus:border-pink-400"
+                    />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] text-slate-400">快速填入：</span>
+                      {BASE_IMAGE_EXAMPLES.map((example) => (
+                        <button
+                          key={example}
+                          type="button"
+                          onClick={() => applyBaseImage(example)}
+                          className="px-2 py-0.5 rounded border border-slate-700 bg-slate-900 hover:border-pink-400/60 text-[11px] font-mono text-slate-200 cursor-pointer"
+                        >
+                          {example}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Preset Templates */}
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-medium text-slate-400 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+                      切換起始範本結構
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {DOCKERFILE_PRESETS.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => applyPreset(preset)}
+                          className="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-950/70 hover:border-indigo-500/60 text-[11px] text-slate-200 cursor-pointer"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Quick Snippets */}
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-medium text-slate-400 flex items-center gap-1.5">
+                      <PackagePlus className="w-3.5 h-3.5 text-sky-400" />
+                      快速附加常用指令到末尾
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {DOCKERFILE_SNIPPETS.map((s) => (
+                        <button
+                          key={s.label}
+                          type="button"
+                          onClick={() => appendSnippet(s.code)}
+                          className="px-2.5 py-1 rounded-md border border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 text-[11px] text-indigo-300 cursor-pointer"
+                        >
+                          {s.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
-          )}
 
-          <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-800/80">
+            {/* Right Pane: Full-height Syntax-Highlighted Dockerfile Editor */}
+            {isDfMode && (
+              <div className="lg:col-span-7 flex flex-col min-h-[380px] lg:min-h-0">
+                <DockerfileEditor
+                  value={dockerfileContent}
+                  onChange={setDockerfileContent}
+                  className="flex-1 min-h-0"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Footer */}
+          <div className="shrink-0 flex flex-wrap justify-end gap-2 px-6 py-4 border-t border-slate-800/80 bg-slate-900/95">
             <button
               type="button"
               disabled={submittingMode !== null}
@@ -505,7 +573,7 @@ export function ImageTemplateModal({
               >
                 {submittingMode === "prepare" ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
-                ) : sourceMode === "dockerfile" ? (
+                ) : isDfMode ? (
                   <Hammer className="w-4 h-4" />
                 ) : (
                   <Download className="w-4 h-4" />
@@ -513,10 +581,10 @@ export function ImageTemplateModal({
               </span>
               <span>
                 {submittingMode === "prepare"
-                  ? sourceMode === "dockerfile"
+                  ? isDfMode
                     ? "儲存並啟動建置中..."
                     : "建立並拉取中..."
-                  : sourceMode === "dockerfile"
+                  : isDfMode
                   ? "儲存並建置 Image"
                   : "儲存並立即拉取"}
               </span>

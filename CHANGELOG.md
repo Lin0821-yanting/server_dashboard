@@ -2,6 +2,13 @@
 
 本專案採用 [Semantic Versioning (SemVer)](https://semver.org/) 語意化版本規範。
 
+## [0.11.1] - 2026-12-13
+### Improved
+- **全面優化 Dockerfile 編輯器配色、版面捲動體驗與 `FROM` 提示（[DockerfileEditor.tsx](frontend/src/components/DockerfileEditor.tsx)、[ImageTemplateModal.tsx](frontend/src/components/ImageTemplateModal.tsx)）**：
+  - 改版為「左右雙欄寬版彈窗（`max-w-6xl`）」，右側編輯器滿版填滿可用高度，徹底消除原先外層彈窗與內層文字框雙捲軸（Double Scrollbar）互搶的問題。
+  - 新增自研 Dockerfile 語法著色編輯器與行號欄：`FROM`（亮粉紅）、`RUN`/`CMD`（亮青藍）、`ENV`/`WORKDIR`/`EXPOSE`（琥珀金）、`# 註解`（柔灰斜體）、`<佔位提示>`（珊瑚紅標示）一目了然，取代原本單一黑綠終端色。
+  - 移除 PyTorch 預設範例改為「通用基礎範本」，並加入與 `FROM` 第一行即時雙向連動的「基礎映像檔（`FROM` 要拉取的 Image）」輸入框與快速範例按鈕（`ubuntu:22.04`、`python:3.12-slim`、`debian:bookworm-slim`、`nvidia/cuda:12.8.0-devel-ubuntu22.04`）。
+
 ## [0.11.0] - 2026-12-12
 ### Added
 - **管理者線上 Dockerfile 編輯器與自訂映像檔建置功能（[ImageTemplateModal.tsx](frontend/src/components/ImageTemplateModal.tsx)、[AdminImagesPage.tsx](frontend/src/pages/AdminImagesPage.tsx)）**：
