@@ -2,6 +2,14 @@
 
 本專案採用 [Semantic Versioning (SemVer)](https://semver.org/) 語意化版本規範。
 
+## [0.11.2] - 2026-12-13
+### Improved & Fixed
+- **改善「重新建置」無感問題與建置日誌可讀性（[AdminImagesPage.tsx](frontend/src/pages/AdminImagesPage.tsx)、[container_mgr.py](backend/app/services/container_mgr.py)）**：
+  - 點擊卡片「立即建置 / 重新建置」時立即顯示按鈕載入中狀態，並**自動彈出即時「Dockerfile 建置日誌」視窗**（每 1.5 秒自動更新進度與狀態徽章），無論使用 Docker Build Cache 秒速完成或現場編譯數分鐘都能立刻看到過程與結果。
+  - 後端建置日誌自動濾除 ANSI 終端色碼（如 `[91m` / `[0m`）與 `\r` 進度覆寫字元，並於建置完成後自動清理覆寫同 Tag 產生的懸空映像檔（`<none>`）。
+- **編輯更換 Image Tag 時可選配同步刪除舊映像檔（[ImageTemplateModal.tsx](frontend/src/components/ImageTemplateModal.tsx)、[images.py](backend/app/routers/images.py)）**：
+  - 編輯模板修改輸出 Tag 時，會清楚提示舊映像檔預設仍保留在硬碟，並提供「同時從工作站伺服器刪除舊映像檔」勾選框（若仍有容器綁定該舊 Tag 會安全防呆阻擋）。
+
 ## [0.11.1] - 2026-12-13
 ### Improved
 - **全面優化 Dockerfile 編輯器配色、版面捲動體驗與 `FROM` 提示（[DockerfileEditor.tsx](frontend/src/components/DockerfileEditor.tsx)、[ImageTemplateModal.tsx](frontend/src/components/ImageTemplateModal.tsx)）**：

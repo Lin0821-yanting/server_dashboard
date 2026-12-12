@@ -147,7 +147,7 @@ def test_create_image_trims_whitespace_and_rejects_blank(client):
     assert created["build_source"] == "registry"
 
 
-def test_custom_dockerfile_create_update_build_and_logs(client):
+def test_custom_dockerfile_create_update_build_and_logs(client, monkeypatch):
     admin_token = login_token(client, "admin", "admin123")
 
     # Build endpoint rejects standard registry template without dockerfile_content
@@ -205,3 +205,21 @@ def test_custom_dockerfile_create_update_build_and_logs(client):
     assert updated["description"] == "Updated with pandas"
     assert updated["dockerfile_content"] == df_v2.strip()
     assert updated["is_pulled"] is False
+
+    # Build again so is_pulled=True, then change tag with remove_old_host_image=True
+    from app.services.container_mgr import container_manager
+
+    client.post(f"/api/images/{tpl['id']}/build", headers=auth_headers(admin_token))
+    removed_old = []
+    monkeypatch.setattr(container_manager, "remove_host_image", lambda tag: removed_old.append(tag))
+    retag_resp = client.patch(
+        f"/api/images/{tpl['id']}",
+        headers=auth_headers(admin_token),
+        json={
+            "docker_image": "lab-custom/user1-vlm:2.0",
+            "remove_old_host_image": True,
+        },
+    )
+    assert retag_resp.status_code == 200
+    assert retag_resp.json()["docker_image"] == "lab-custom/user1-vlm:2.0"
+    assert removed_old == ["lab-custom/user1-vlm:1.0"]

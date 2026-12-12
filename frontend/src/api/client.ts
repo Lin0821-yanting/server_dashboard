@@ -141,6 +141,7 @@ export const api = {
       has_jupyter: boolean;
       has_codeserver: boolean;
       dockerfile_content: string | null;
+      remove_old_host_image: boolean;
     }>
   ) =>
     request<ImageTemplate>(`/api/images/${imageId}`, {

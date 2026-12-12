@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Download,
@@ -40,6 +40,9 @@ export function AdminImagesPage() {
   // Build Logs modal
   const [buildLogTarget, setBuildLogTarget] = useState<ImageTemplate | null>(null);
   const [buildLogs, setBuildLogs] = useState<ImageBuildLogsOut | null>(null);
+  const [preparingIds, setPreparingIds] = useState<number[]>([]);
+  const buildLogPreRef = useRef<HTMLPreElement | null>(null);
+  const lastLogStatusRef = useRef<string | null>(null);
 
   // Catalog view, filter, search & pagination
   const [category, setCategory] = useState<CategoryTab>("dev");
@@ -91,12 +94,20 @@ export function AdminImagesPage() {
 
   // Poll build logs when build log modal is open
   useEffect(() => {
-    if (!buildLogTarget) return;
+    if (!buildLogTarget) {
+      lastLogStatusRef.current = null;
+      return;
+    }
     let active = true;
     const fetchLogs = async () => {
       try {
         const res = await api.getImageBuildLogs(buildLogTarget.id);
-        if (active) setBuildLogs(res);
+        if (!active) return;
+        setBuildLogs(res);
+        if (lastLogStatusRef.current === "pulling" && res.pull_status !== "pulling") {
+          void load(false);
+        }
+        lastLogStatusRef.current = res.pull_status;
       } catch {
         // ignore transient poll failures
       }
@@ -104,12 +115,18 @@ export function AdminImagesPage() {
     void fetchLogs();
     const timer = window.setInterval(() => {
       void fetchLogs();
-    }, 2000);
+    }, 1500);
     return () => {
       active = false;
       window.clearInterval(timer);
     };
-  }, [buildLogTarget]);
+  }, [buildLogTarget, load]);
+
+  useEffect(() => {
+    if (buildLogPreRef.current) {
+      buildLogPreRef.current.scrollTop = buildLogPreRef.current.scrollHeight;
+    }
+  }, [buildLogs?.lines]);
 
   const counts = useMemo(() => {
     return {
@@ -182,20 +199,31 @@ export function AdminImagesPage() {
     setError(null);
     setNotice(null);
     const isDf = img.build_source === "dockerfile" || Boolean(img.dockerfile_content?.trim());
+    setPreparingIds((prev) => (prev.includes(img.id) ? prev : [...prev, img.id]));
     try {
       const updated = isDf ? await api.buildImage(img.id) : await api.pullImage(img.id);
+      if (isDf) {
+        setBuildLogs(null);
+        setBuildLogTarget(updated);
+      }
       if (updated.pull_status === "pulling") {
         setNotice(
           isDf
-            ? `已開始透過自訂 Dockerfile 建置「${updated.docker_image}」，頁面每 2 秒自動更新進度。`
+            ? `已開始透過自訂 Dockerfile 建置「${updated.docker_image}」，已開啟即時建置日誌視窗。`
             : `已開始於背景拉取「${updated.docker_image}」，頁面每 2 秒會自動更新下載進度。`
         );
       } else if (updated.pull_status === "ready") {
-        setNotice(`映像檔「${updated.docker_image}」已就緒。`);
+        setNotice(
+          isDf
+            ? `映像檔「${updated.docker_image}」建置完成並就緒（已使用最新快取／完成打包）。`
+            : `映像檔「${updated.docker_image}」已就緒。`
+        );
       }
       await load(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : isDf ? "建置映像檔失敗" : "拉取映像檔失敗");
+    } finally {
+      setPreparingIds((prev) => prev.filter((id) => id !== img.id));
     }
   };
 
@@ -217,6 +245,11 @@ export function AdminImagesPage() {
     setSearchQuery("");
     setCategory(saved.is_infra ? "infra" : "dev");
     setFocusImageId(saved.id);
+    const isDf = saved.build_source === "dockerfile" || Boolean(saved.dockerfile_content?.trim());
+    if (isDf && saved.pull_status === "pulling") {
+      setBuildLogs(null);
+      setBuildLogTarget(saved);
+    }
     await load(false);
   };
 
@@ -678,15 +711,15 @@ export function AdminImagesPage() {
                       <button
                         type="button"
                         translate="no"
-                        disabled={isPulling}
+                        disabled={isPulling || preparingIds.includes(img.id)}
                         onClick={() => void handlePrepare(img)}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/40 disabled:opacity-50 cursor-pointer"
                       >
                         <span
-                          key={isPulling ? "spin" : isDf ? "build" : "dl"}
+                          key={isPulling || preparingIds.includes(img.id) ? "spin" : isDf ? "build" : "dl"}
                           className="inline-flex items-center"
                         >
-                          {isPulling ? (
+                          {isPulling || preparingIds.includes(img.id) ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
                           ) : isDf ? (
                             <Hammer className="w-3.5 h-3.5" />
@@ -695,7 +728,9 @@ export function AdminImagesPage() {
                           )}
                         </span>
                         <span>
-                          {isPulling
+                          {preparingIds.includes(img.id)
+                            ? "啟動中..."
+                            : isPulling
                             ? isDf
                               ? "建置中"
                               : "下載中"
@@ -802,15 +837,15 @@ export function AdminImagesPage() {
                         <button
                           type="button"
                           translate="no"
-                          disabled={isPulling}
+                          disabled={isPulling || preparingIds.includes(img.id)}
                           onClick={() => void handlePrepare(img)}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/40 disabled:opacity-50 cursor-pointer"
                         >
                           <span
-                            key={isPulling ? "spin" : isDf ? "build" : "dl"}
+                            key={isPulling || preparingIds.includes(img.id) ? "spin" : isDf ? "build" : "dl"}
                             className="inline-flex items-center"
                           >
-                            {isPulling ? (
+                            {isPulling || preparingIds.includes(img.id) ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
                             ) : isDf ? (
                               <Hammer className="w-3.5 h-3.5" />
@@ -819,7 +854,9 @@ export function AdminImagesPage() {
                             )}
                           </span>
                           <span>
-                            {isPulling
+                            {preparingIds.includes(img.id)
+                              ? "啟動中..."
+                              : isPulling
                               ? isDf
                                 ? "建置中"
                                 : "下載中"
@@ -878,12 +915,39 @@ export function AdminImagesPage() {
       {buildLogTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <div className="w-full max-w-3xl max-h-[85vh] rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl flex flex-col overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800">
-              <div>
-                <h3 className="text-base font-semibold text-slate-100 flex items-center gap-2">
-                  <Terminal className="w-4 h-4 text-indigo-400" />
-                  Dockerfile 建置日誌：{buildLogTarget.name}
-                </h3>
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800 gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base font-semibold text-slate-100 flex items-center gap-2">
+                    <Terminal className="w-4 h-4 text-indigo-400" />
+                    Dockerfile 建置日誌：{buildLogTarget.name}
+                  </h3>
+                  <span
+                    translate="no"
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] border ${
+                      buildLogs?.pull_status === "pulling"
+                        ? "bg-indigo-500/15 text-indigo-300 border-indigo-500/30"
+                        : buildLogs?.pull_status === "ready"
+                        ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                        : buildLogs?.pull_status === "error"
+                        ? "bg-rose-500/15 text-rose-300 border-rose-500/30"
+                        : "bg-slate-800 text-slate-300 border-slate-700"
+                    }`}
+                  >
+                    {buildLogs?.pull_status === "pulling" && (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    )}
+                    <span>
+                      {buildLogs?.pull_status === "pulling"
+                        ? "建置中（每 1.5 秒自動更新）"
+                        : buildLogs?.pull_status === "ready"
+                        ? "建置完成（已就緒）"
+                        : buildLogs?.pull_status === "error"
+                        ? "建置失敗"
+                        : "待建置 / 載入中"}
+                    </span>
+                  </span>
+                </div>
                 <div className="text-xs font-mono text-indigo-300 mt-0.5">
                   {buildLogTarget.docker_image}
                 </div>
@@ -891,7 +955,7 @@ export function AdminImagesPage() {
               <button
                 type="button"
                 onClick={() => setBuildLogTarget(null)}
-                className="text-slate-400 hover:text-slate-100 cursor-pointer"
+                className="text-slate-400 hover:text-slate-100 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -901,9 +965,14 @@ export function AdminImagesPage() {
                 錯誤：{buildLogs.error}
               </div>
             )}
-            <pre className="m-5 p-4 rounded-xl border text-xs font-mono terminal-surface overflow-auto flex-1 whitespace-pre-wrap leading-relaxed min-h-[240px]">
+            <pre
+              ref={buildLogPreRef}
+              className="m-5 p-4 rounded-xl border text-xs font-mono terminal-surface overflow-auto flex-1 whitespace-pre-wrap leading-relaxed min-h-[260px]"
+            >
               {buildLogs && buildLogs.lines.length > 0
                 ? buildLogs.lines.join("\n")
+                : buildLogs?.pull_status === "pulling"
+                ? "正在等待 Docker Build 輸出第一步紀錄..."
                 : "（尚無本次執行期的建置日誌輸出）"}
             </pre>
           </div>

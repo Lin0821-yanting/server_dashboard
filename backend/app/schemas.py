@@ -87,6 +87,7 @@ class ImageTemplateUpdate(BaseModel):
     has_jupyter: bool | None = None
     has_codeserver: bool | None = None
     dockerfile_content: str | None = None
+    remove_old_host_image: bool = False
 
 
 class ImageTemplateOut(BaseModel):
