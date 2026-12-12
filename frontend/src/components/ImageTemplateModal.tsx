@@ -155,6 +155,7 @@ export function ImageTemplateModal({
   const [hasJupyter, setHasJupyter] = useState(true);
   const [hasCodeserver, setHasCodeserver] = useState(true);
   const [dockerfileContent, setDockerfileContent] = useState(DOCKERFILE_PRESETS[0].content);
+  const [removeOldHostImage, setRemoveOldHostImage] = useState(false);
   const [submittingMode, setSubmittingMode] = useState<"save" | "prepare" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -162,6 +163,7 @@ export function ImageTemplateModal({
     if (!open) return;
     setError(null);
     setSubmittingMode(null);
+    setRemoveOldHostImage(false);
     if (editingTemplate) {
       const usesDf = Boolean(
         editingTemplate.dockerfile_content && editingTemplate.dockerfile_content.trim()
@@ -193,6 +195,12 @@ export function ImageTemplateModal({
   const currentFromValue = extractFromImage(dockerfileContent);
   const baseImageInputValue =
     currentFromValue.startsWith("<") && currentFromValue.endsWith(">") ? "" : currentFromValue;
+  const oldTagChanged =
+    isEditing &&
+    editingTemplate !== null &&
+    dockerImage.trim().length > 0 &&
+    dockerImage.trim() !== editingTemplate.docker_image;
+  const oldUsedBy = editingTemplate?.used_by_containers ?? [];
 
   const applyBaseImage = (baseImg: string) => {
     setDockerfileContent((prev) => replaceFromImage(prev, baseImg));
@@ -244,6 +252,7 @@ export function ImageTemplateModal({
           has_jupyter: hasJupyter,
           has_codeserver: hasCodeserver,
           dockerfile_content: sourceMode === "dockerfile" ? cleanDf : "",
+          remove_old_host_image: oldTagChanged ? removeOldHostImage : false,
         });
       } else {
         saved = await api.createImage({
@@ -429,6 +438,39 @@ export function ImageTemplateModal({
                   className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100"
                 />
               </div>
+
+              {oldTagChanged && editingTemplate?.is_pulled && (
+                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200 space-y-2">
+                  <div>
+                    您已修改輸出 Image Tag（原為{" "}
+                    <code className="font-mono text-amber-300">
+                      {editingTemplate.docker_image}
+                    </code>
+                    ）。若未清理，原本的映像檔仍會留在工作站硬碟中。
+                  </div>
+                  <label
+                    className={`flex items-start gap-2 ${
+                      oldUsedBy.length > 0 ? "opacity-60 cursor-not-allowed" : "cursor-pointer"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={oldUsedBy.length > 0}
+                      checked={oldUsedBy.length === 0 && removeOldHostImage}
+                      onChange={(e) => setRemoveOldHostImage(e.target.checked)}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <strong>同時從工作站伺服器刪除舊映像檔</strong>
+                      {oldUsedBy.length > 0 && (
+                        <span className="block text-[11px] text-rose-300 mt-0.5">
+                          目前仍有容器（{oldUsedBy.join(", ")}）使用舊 Tag，無法自動刪除
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                </div>
+              )}
 
               <div className="flex flex-wrap gap-4 text-xs sm:text-sm text-slate-300">
                 <label className="flex items-center gap-2 cursor-pointer">

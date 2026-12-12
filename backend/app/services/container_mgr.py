@@ -1091,6 +1091,7 @@ class ContainerManager:
 
         def _worker() -> None:
             step_re = re.compile(r"Step\s+(\d+)/(\d+)\s*:(.*)", re.IGNORECASE)
+            ansi_re = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
             try:
                 assert self._docker_client is not None
                 payload_bytes = (clean_df + "\n").encode("utf-8")
@@ -1116,12 +1117,12 @@ class ContainerManager:
                             or event.get("error")
                             or "Docker build failed"
                         )
-                        logs.append(f"[ERROR] {err_msg}")
+                        logs.append(f"[ERROR] {ansi_re.sub('', err_msg)}")
                         raise RuntimeError(err_msg)
                     stream_line = event.get("stream")
                     if isinstance(stream_line, str):
-                        for raw_line in stream_line.splitlines():
-                            clean_line = raw_line.strip()
+                        for raw_line in stream_line.replace("\r", "\n").splitlines():
+                            clean_line = ansi_re.sub("", raw_line).strip()
                             if not clean_line:
                                 continue
                             logs.append(clean_line)
@@ -1137,6 +1138,17 @@ class ContainerManager:
                                 )
                             else:
                                 self._pull_progress[docker_image] = clean_line[:90]
+
+                # Reclaim untagged <none> images left behind when overwriting the same tag
+                try:
+                    pruned = self._docker_client.images.prune(filters={"dangling": True})
+                    reclaimed_mb = round((pruned.get("SpaceReclaimed") or 0) / (1024 * 1024), 1)
+                    if reclaimed_mb > 0:
+                        logs.append(
+                            f"[LabBuild] 已自動清理覆寫產生的懸空映像檔 (<none>)，釋放 {reclaimed_mb} MB"
+                        )
+                except Exception:
+                    pass
             except Exception as exc:
                 self._pull_errors[docker_image] = str(exc)
             finally:

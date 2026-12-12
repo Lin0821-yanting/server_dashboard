@@ -267,11 +267,21 @@ def update_image(
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"映像檔名稱 '{clean_name}' 已存在")
         image.name = clean_name
 
+    old_tag = image.docker_image
+    old_was_pulled = image.is_pulled
+    tag_changed = False
+
     if payload.docker_image is not None:
         clean_tag = payload.docker_image.strip()
         if len(clean_tag) < 2:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Docker Image Tag 不可為空白")
         if clean_tag != image.docker_image:
+            if payload.remove_old_host_image and image.containers:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"仍有容器使用舊映像檔 '{old_tag}'，無法刪除舊實體檔案",
+                )
+            tag_changed = True
             image.docker_image = clean_tag
             image.is_pulled = False
             image.size_gb = None
@@ -291,6 +301,9 @@ def update_image(
             image.dockerfile_content = next_df
             if next_df is not None:
                 image.is_pulled = False
+
+    if tag_changed and payload.remove_old_host_image and old_was_pulled:
+        container_manager.remove_host_image(old_tag)
 
     db.commit()
     db.refresh(image)
